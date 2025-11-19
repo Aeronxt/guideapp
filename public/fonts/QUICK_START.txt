@@ -1,0 +1,19 @@
+╔══════════════════════════════════════════════════════════════╗
+║           AEONIK PRO FONT FILES - QUICK START                ║
+╚══════════════════════════════════════════════════════════════╝
+
+📁 Place these 3 files in this folder:
+   1. AeonikPro-Regular.woff2
+   2. AeonikPro-Medium.woff2
+   3. AeonikPro-Bold.woff2
+
+📝 Then edit app/layout.tsx:
+   - Uncomment the font configuration (remove /* and */)
+   - Change className="font-sans" to className={aeonikPro.className}
+
+🚀 Run: npm run build
+
+✨ Done! All text will use Aeonik Pro.
+
+📖 See ACTIVATE_AEONIK_PRO.md for detailed instructions.
+

@@ -1,0 +1,279 @@
+import * as React from "react"
+
+import type {
+  ToastActionElement,
+  ToastProps,
+} from "@/components/ui/toast"
+
+const TOAST_LIMIT = 1
+const TOAST_REMOVE_DELAY = 1000000
+
+type ToasterToast = ToastProps & {
+  id: string
+  title?: React.ReactNode
+  description?: React.ReactNode
+  action?: ToastActionElement
+}
+
+const actionTypes = {
+  ADD_TOAST: "ADD_TOAST",
+  UPDATE_TOAST: "UPDATE_TOAST",
+  DISMISS_TOAST: "DISMISS_TOAST",
+  REMOVE_TOAST: "REMOVE_TOAST",
+} as const
+
+let count = 0
+
+function genId() {
+  count = (count + 1) % Number.MAX_SAFE_INTEGER
+  return count.toString()
+}
+
+type ActionType = typeof actionTypes
+
+type Action =
+  | {
+      type: ActionType["ADD_TOAST"]
+      toast: ToasterToast
+    }
+  | {
+      type: ActionType["UPDATE_TOAST"]
+      toast: Partial<ToasterToast>
+    }
+  | {
+      type: ActionType["DISMISS_TOAST"]
+      toastId?: ToasterToast["id"]
+    }
+  | {
+      type: ActionType["REMOVE_TOAST"]
+      toastId?: ToasterToast["id"]
+    }
+
+interface State {
+  toasts: ToasterToast[]
+}
+
+const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+
+const addToRemoveQueue = (toastId: string) => {
+  if (toastTimeouts.has(toastId)) {
+    return
+  }
+
+  const timeout = setTimeout(() => {
+    toastTimeouts.delete(toastId)
+    dispatch({
+      type: "REMOVE_TOAST",
+      toastId: toastId,
+    })
+  }, TOAST_REMOVE_DELAY)
+
+  toastTimeouts.set(toastId, timeout)
+}
+
+export const reducer = (state: State, action: Action): State => {
+  switch (action.type) {
+    case "ADD_TOAST":
+      return {
+        ...state,
+        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+      }
+
+    case "UPDATE_TOAST":
+      return {
+        ...state,
+        toasts: state.toasts.map((t) =>
+          t.id === action.toast.id ? { ...t, ...action.toast } : t
+        ),
+      }
+
+    case "DISMISS_TOAST": {
+      const { toastId } = action
+
+      // ! Side effects ! - This could be extracted into a dismissToast() action,
+      // but I'll keep it here for simplicity
+      if (toastId) {
+        addToRemoveQueue(toastId)
+      } else {
+        state.toasts.forEach((toast) => {
+          addToRemoveQueue(toast.id)
+        })
+      }
+
+      return {
+        ...state,
+        toasts: state.toasts.map((t) =>
+          t.id === toastId || toastId === undefined
+            ? {
+                ...t,
+                open: false,
+              }
+            : t
+        ),
+      }
+    }
+    case "REMOVE_TOAST":
+      if (action.toastId === undefined) {
+        return {
+          ...state,
+          toasts: [],
+        }
+      }
+      return {
+        ...state,
+        toasts: state.toasts.filter((t) => t.id !== action.toastId),
+      }
+  }
+}
+
+const listeners: Array<(state: State) => void> = []
+
+let memoryState: State = { toasts: [] }
+
+function dispatch(action: Action) {
+  memoryState = reducer(memoryState, action)
+  listeners.forEach((listener) => {
+    listener(memoryState)
+  })
+}
+
+type Toast = Omit<ToasterToast, "id">
+
+// Declare Capacitor type for window
+declare global {
+  interface Window {
+    Capacitor?: {
+      isNativePlatform: () => boolean
+      getPlatform: () => string
+    }
+  }
+}
+
+// Cache platform detection
+let platformCache: {
+  isIOS: boolean
+  init: boolean
+} = {
+  isIOS: false,
+  init: false
+}
+
+// Platform detection utilities (non-hook version)
+function isIOSCapacitor(): boolean {
+  // Always re-check on client side to ensure detection works after hydration
+  if (typeof window === 'undefined') {
+    return false
+  }
+
+  try {
+    const Capacitor = window.Capacitor
+    
+    // If Capacitor is not available, it might not be initialized yet
+    if (!Capacitor) {
+      // Check if this looks like an iOS device based on user agent
+      const isIOSUserAgent = /iPad|iPhone|iPod/.test(navigator.userAgent)
+      return isIOSUserAgent
+    }
+    
+    const isCapacitor = Capacitor.isNativePlatform()
+    const platform = Capacitor.getPlatform()
+    const isIOS = isCapacitor && platform === 'ios'
+    
+    // Update cache
+    platformCache.isIOS = isIOS
+    platformCache.init = true
+    
+    return isIOS
+  } catch (error) {
+    console.error('Error detecting platform:', error)
+    return false
+  }
+}
+
+async function showNativeAlert(title: string | undefined, message: string, variant?: 'default' | 'destructive' | 'success' | 'dynamic-island-default' | 'dynamic-island-success' | 'dynamic-island-error' | 'dynamic-island-warning' | null) {
+  if (typeof window === 'undefined') return
+  
+  try {
+    if (isIOSCapacitor()) {
+      const { Dialog } = await import('@capacitor/dialog')
+      await Dialog.alert({
+        title: title || 'Error',
+        message: message,
+        buttonTitle: 'OK'
+      })
+    } else {
+      // Fallback to web alert
+      window.alert(`${title || 'Error'}\n\n${message}`)
+    }
+  } catch (error) {
+    console.error('Failed to show native alert:', error)
+    // Final fallback to web alert
+    window.alert(`${title || 'Error'}\n\n${message}`)
+  }
+}
+
+function toast({ ...props }: Toast) {
+  const id = genId()
+
+  const update = (props: ToasterToast) =>
+    dispatch({
+      type: "UPDATE_TOAST",
+      toast: { ...props, id },
+    })
+  const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
+
+  // If on iOS, use native alert instead of toast
+  if (isIOSCapacitor()) {
+    const title = typeof props.title === 'string' ? props.title : undefined
+    const description = typeof props.description === 'string' ? props.description : ''
+    
+    // Call async alert without blocking
+    showNativeAlert(title, description, props.variant)
+
+    return {
+      id: id,
+      dismiss: () => {}, // Native alerts auto-dismiss
+      update,
+    }
+  }
+
+  dispatch({
+    type: "ADD_TOAST",
+    toast: {
+      ...props,
+      id,
+      open: true,
+      onOpenChange: (open) => {
+        if (!open) dismiss()
+      },
+    },
+  })
+
+  return {
+    id: id,
+    dismiss,
+    update,
+  }
+}
+
+function useToast() {
+  const [state, setState] = React.useState<State>(memoryState)
+
+  React.useEffect(() => {
+    listeners.push(setState)
+    return () => {
+      const index = listeners.indexOf(setState)
+      if (index > -1) {
+        listeners.splice(index, 1)
+      }
+    }
+  }, [state])
+
+  return {
+    ...state,
+    toast,
+    dismiss: (toastId?: string) => dispatch({ type: "DISMISS_TOAST", toastId }),
+  }
+}
+
+export { useToast, toast }
