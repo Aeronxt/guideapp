@@ -47,7 +47,7 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {/* Revolut-style Gradient Header */}
       <div className="relative bg-gradient-to-br from-indigo-600 via-purple-600 to-blue-700 overflow-hidden">
         {/* Decorative elements */}
@@ -101,7 +101,7 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
         </div>
 
         {/* Gradient fade to white */}
-        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-b from-transparent to-gray-50" />
+        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-b from-transparent to-gray-50 dark:to-gray-900" />
       </div>
 
       {/* Content */}
@@ -111,9 +111,9 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.3 }}
-          className="bg-white rounded-3xl p-6 shadow-sm mb-6"
+          className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm mb-6"
         >
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">How it works</h2>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">How it works</h2>
           
           <div className="space-y-3">
             {features.map((feature, index) => {
@@ -121,15 +121,15 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
               return (
                 <div
                   key={index}
-                  className="flex items-center justify-between p-4 rounded-2xl bg-gray-50 hover:bg-gray-100 transition-colors"
+                  className="flex items-center justify-between p-4 rounded-2xl bg-gray-50 dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
                 >
                   <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center">
-                      <Icon className="w-6 h-6 text-indigo-600" />
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center">
+                      <Icon className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
                     </div>
-                    <span className="text-gray-900 font-medium">{feature.title}</span>
+                    <span className="text-gray-900 dark:text-white font-medium">{feature.title}</span>
                   </div>
-                  <span className="text-indigo-600 font-semibold">{feature.points}</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{feature.points}</span>
                 </div>
               );
             })}
@@ -141,24 +141,24 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.4 }}
-          className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-3xl p-6 mb-6"
+          className="bg-gradient-to-br from-indigo-50 to-purple-50 dark:from-indigo-900/20 dark:to-purple-900/20 rounded-3xl p-6 mb-6"
         >
           <div className="flex items-center gap-3 mb-4">
-            <TrendingUp className="w-5 h-5 text-indigo-600" />
-            <h2 className="text-lg font-semibold text-gray-900">Benefits</h2>
+            <TrendingUp className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Benefits</h2>
           </div>
           
-          <div className="space-y-2 text-sm text-gray-700">
+          <div className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
             <p className="flex items-center gap-2">
-              <span className="text-indigo-600">•</span>
+              <span className="text-indigo-600 dark:text-indigo-400">•</span>
               Redeem points for gift cards
             </p>
             <p className="flex items-center gap-2">
-              <span className="text-indigo-600">•</span>
+              <span className="text-indigo-600 dark:text-indigo-400">•</span>
               Get merchant discounts
             </p>
             <p className="flex items-center gap-2">
-              <span className="text-indigo-600">•</span>
+              <span className="text-indigo-600 dark:text-indigo-400">•</span>
               Unlock subscription discounts
             </p>
           </div>
@@ -166,8 +166,8 @@ const SpensPointsJoinMobile: React.FC<SpensPointsJoinMobileProps> = ({
       </div>
 
       {/* Fixed Bottom Button */}
-      <div className="fixed bottom-0 left-0 right-0 p-6 z-20 border-t border-gray-100 pb-safe">
-        <div className="relative backdrop-blur-xl bg-white/80 rounded-3xl overflow-hidden shadow-2xl">
+      <div className="fixed bottom-0 left-0 right-0 p-6 z-20 border-t border-gray-100 dark:border-gray-800 pb-safe">
+        <div className="relative backdrop-blur-xl bg-white/80 dark:bg-gray-800/80 rounded-3xl overflow-hidden shadow-2xl">
           {/* Blur fade gradient overlay */}
           <div className="absolute inset-0 bg-gradient-to-r from-indigo-600/80 via-purple-600/80 to-blue-700/80 backdrop-blur-sm"></div>
           

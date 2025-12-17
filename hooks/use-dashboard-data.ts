@@ -5,6 +5,8 @@ import { useAuth } from '@/contexts/UnifiedAuthContext';
 
 type Order = Tables<'orders'>;
 type ClothesItem = Tables<'clothes'>;
+type ProductItem = Tables<'products'>;
+type OtherItem = Tables<'otheritems'>;
 type CategoryStats = { sales: number; revenue: number; orders: number };
 
 export interface DashboardData {
@@ -88,8 +90,8 @@ export const useDashboardData = (refreshInterval = 30000) => {
       console.log('📊 useDashboardData: Fetching dashboard data for brand:', profile.brand_id);
       setData(prev => ({ ...prev, loading: true, error: null }));
 
-      // Fetch all orders and clothes for this brand in parallel
-      const [ordersResponse, clothesResponse] = await Promise.all([
+      // Fetch all orders, inventory (clothes + electronics products + other items), and property bookings for this brand in parallel
+      const [ordersResponse, clothesResponse, productsResponse, otherItemsResponse, propertyBookingsResponse] = await Promise.all([
         supabase
           .from('orders')
           .select('*')
@@ -98,19 +100,62 @@ export const useDashboardData = (refreshInterval = 30000) => {
         supabase
           .from('clothes')
           .select('*')
+          .eq('brand_id', profile.brand_id),
+        supabase
+          .from('products')
+          .select('*')
+          .eq('brand_id', profile.brand_id),
+        supabase
+          .from('otheritems' as any)
+          .select('*')
+          .eq('brand_id', profile.brand_id),
+        supabase
+          .from('property_bookings')
+          .select('ratepaid, subtotal_nightly, payment_status, status, created_at')
           .eq('brand_id', profile.brand_id)
       ]);
 
       if (ordersResponse.error) throw ordersResponse.error;
       if (clothesResponse.error) throw clothesResponse.error;
+      if (productsResponse.error) throw productsResponse.error;
+      if (otherItemsResponse.error) throw otherItemsResponse.error;
+      if (propertyBookingsResponse.error) throw propertyBookingsResponse.error;
 
       const orders = ordersResponse.data || [];
-      const clothes = clothesResponse.data || [];
+      const clothes = (clothesResponse.data || []) as ClothesItem[];
+      const products = (productsResponse.data || []) as ProductItem[];
+      const otherItems = (otherItemsResponse.data || []) as OtherItem[];
+      const propertyBookings = propertyBookingsResponse.data || [];
 
-      // Calculate basic metrics
-      const totalRevenue = orders.reduce((sum, order) => sum + (order.amount || 0), 0);
+      // Calculate revenue from orders
+      const ordersRevenue = orders.reduce((sum, order) => sum + (order.amount || 0), 0);
+      
+      // Calculate revenue from property bookings
+      // Include: paid bookings, confirmed bookings, pending bookings (some people pay at property)
+      // Use ratepaid if available, otherwise use subtotal_nightly
+      const propertyBookingsRevenue = propertyBookings
+        .filter(booking => {
+          const isPaid = booking.payment_status === 'paid';
+          const isConfirmed = booking.status === 'confirmed';
+          const isPending = booking.status === 'pending' || booking.status === 'requested';
+          const isActive = booking.status === 'checked_in' || booking.status === 'checked_out' || booking.status === 'completed';
+          const isPaymentPending = booking.payment_status === 'pending' || booking.payment_status === 'partial';
+          
+          // Include if: paid, or confirmed/pending/active with payment pending (pay at property)
+          return (isPaid && (isConfirmed || isActive)) || 
+                 (isPaymentPending && (isConfirmed || isPending || isActive)) ||
+                 (isConfirmed || isActive);
+        })
+        .reduce((sum, booking) => {
+          // Use ratepaid if available, otherwise fall back to subtotal_nightly
+          const bookingRevenue = Number(booking.ratepaid) || Number(booking.subtotal_nightly) || 0;
+          return sum + bookingRevenue;
+        }, 0);
+
+      // Calculate basic metrics - combine orders and property bookings revenue
+      const totalRevenue = ordersRevenue + propertyBookingsRevenue;
       const totalOrders = orders.length;
-      const totalProducts = clothes.length;
+      const totalProducts = clothes.length + products.length + otherItems.length;
       const activeCustomers = new Set(orders.map(order => order.customer_email)).size;
 
       // Generate last 12 months data
@@ -207,10 +252,11 @@ export const useDashboardData = (refreshInterval = 30000) => {
     if (profile?.brand_id) {
       fetchDashboardData();
 
-      // Set up automatic refresh only if we have profile data
-      const interval = setInterval(fetchDashboardData, refreshInterval);
-      
-      return () => clearInterval(interval);
+      // Set up automatic refresh only if refreshInterval is provided and > 0
+      if (refreshInterval && refreshInterval > 0) {
+        const interval = setInterval(fetchDashboardData, refreshInterval);
+        return () => clearInterval(interval);
+      }
     } else {
       console.log('⏳ useDashboardData: Waiting for profile before setting up data fetch...');
     }

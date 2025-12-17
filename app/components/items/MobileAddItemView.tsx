@@ -25,6 +25,8 @@ import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useHapticFeedback } from '@/hooks/use-haptic-feedback';
 import { useOnboarding } from '@/hooks/use-onboarding';
+import { useBottomNav } from '@/contexts/BottomNavContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { CustomVariationManager, CustomVariation } from './CustomVariationManager';
 import { Tables } from '@/integrations/supabase/types';
 import MobileElectronicsAddItem from '@/app/components/electronics/MobileElectronicsAddItem';
@@ -51,7 +53,7 @@ const swiftTransition = {
 
 interface MobileAddItemViewProps {
   onClose: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (productName?: string) => void;
 }
 
 export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, onSuccess }) => {
@@ -61,6 +63,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   const { getCurrencySymbol, formatAmount } = useCurrency();
   const { triggerSuccess } = useHapticFeedback();
   const { updateStep } = useOnboarding();
+  const { setHideBottomNav } = useBottomNav();
+  const { t } = useLanguage();
 
   // Product type selection
   const [productType, setProductType] = useState<'clothes' | 'electronics' | 'other' | null>(null);
@@ -120,6 +124,14 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [customCollectionTypes, setCustomCollectionTypes] = useState<CustomCollectionType[]>([]);
 
+  // Hide bottom nav when modal is open
+  useEffect(() => {
+    setHideBottomNav(true);
+    return () => {
+      setHideBottomNav(false);
+    };
+  }, [setHideBottomNav]);
+
   // Fetch data
   useEffect(() => {
     if (profile?.brand_id) {
@@ -159,11 +171,11 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   };
 
   const steps = [
-    { id: 'basic', label: 'Basic Info', icon: Package },
-    { id: 'details', label: 'Details', icon: Tag },
-    { id: 'media', label: 'Images', icon: ImageIcon },
-    { id: 'pricing', label: 'Pricing', icon: DollarSign },
-    { id: 'stock', label: 'Stock', icon: Ruler }
+    { id: 'basic', label: t('addItem.basicInfo'), icon: Package },
+    { id: 'details', label: t('addItem.details'), icon: Tag },
+    { id: 'media', label: t('addItem.images'), icon: ImageIcon },
+    { id: 'pricing', label: t('addItem.pricing'), icon: DollarSign },
+    { id: 'stock', label: t('addItem.stock'), icon: Ruler }
   ];
 
   const getCategoryOptions = (gender: string) => {
@@ -266,8 +278,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   const handleAddCustomCategory = async () => {
     if (!newCategoryName.trim() || !profile?.brand_id) {
       toast({
-        title: "Error",
-        description: "Please enter a category name.",
+        title: t('common.error'),
+        description: t('addItem.pleaseEnterCategoryName'),
         variant: "destructive",
       });
       return;
@@ -287,8 +299,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       if (error) {
         if (error.code === '23505') {
           toast({
-            title: "Category Already Exists",
-            description: `The category "${newCategoryName}" already exists for ${formData.gender}.`,
+            title: t('addItem.categoryAlreadyExists'),
+            description: t('addItem.categoryAlreadyExistsFor', { categoryName: newCategoryName, gender: formData.gender }),
             variant: "destructive",
           });
         } else {
@@ -303,13 +315,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       setShowAddCategoryDialog(false);
 
       toast({
-        title: "Category Added",
-        description: `"${newCategoryName}" has been added.`,
+        title: t('addItem.categoryAdded'),
+        description: t('addItem.categoryAddedMessage', { categoryName: newCategoryName }),
       });
     } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to add custom category.",
+        title: t('common.error'),
+        description: t('addItem.failedToAddCustomCategory'),
         variant: "destructive",
       });
     }
@@ -319,8 +331,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   const handleAddCustomCollectionType = async () => {
     if (!newCollectionTypeName.trim() || !profile?.brand_id) {
       toast({
-        title: "Error",
-        description: "Please enter a collection type name.",
+        title: t('common.error'),
+        description: t('addItem.pleaseEnterCollectionTypeName'),
         variant: "destructive",
       });
       return;
@@ -339,8 +351,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       if (error) {
         if (error.code === '23505') {
           toast({
-            title: "Collection Type Already Exists",
-            description: `The collection type "${newCollectionTypeName}" already exists.`,
+            title: t('addItem.collectionTypeAlreadyExists'),
+            description: t('addItem.collectionTypeAlreadyExistsMessage', { collectionTypeName: newCollectionTypeName }),
             variant: "destructive",
           });
         } else {
@@ -355,13 +367,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       setShowAddCollectionTypeDialog(false);
 
       toast({
-        title: "Collection Type Added",
-        description: `"${newCollectionTypeName}" has been added.`,
+        title: t('addItem.collectionTypeAdded'),
+        description: t('addItem.collectionTypeAddedMessage', { collectionTypeName: newCollectionTypeName }),
       });
     } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to add custom collection type.",
+        title: t('common.error'),
+        description: t('addItem.failedToAddCustomCollectionType'),
         variant: "destructive",
       });
     }
@@ -373,8 +385,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
 
     if (uploadedImages.length + files.length > 5) {
       toast({
-        title: "Error",
-        description: "Maximum 5 images allowed",
+        title: t('common.error'),
+        description: t('addItem.maximumImagesAllowed'),
         variant: "destructive"
       });
       return;
@@ -389,8 +401,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
         
         if (file.size > 4 * 1024 * 1024) {
           toast({
-            title: "Error",
-            description: `${file.name} is too large. Max 4MB.`,
+            title: t('common.error'),
+            description: t('addItem.fileTooLargeMax4MB', { fileName: file.name }),
             variant: "destructive"
           });
           continue;
@@ -421,14 +433,14 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       if (newImageUrls.length > 0) {
         setUploadedImages(prev => [...prev, ...newImageUrls]);
         toast({
-          title: "Success",
-          description: `${newImageUrls.length} image(s) uploaded`
+          title: t('addItem.success'),
+          description: t('addItem.imagesUploaded', { count: newImageUrls.length })
         });
       }
     } catch (error) {
       toast({
-        title: "Error",
-        description: "Upload failed",
+        title: t('common.error'),
+        description: t('addItem.uploadFailed'),
         variant: "destructive"
       });
     } finally {
@@ -469,27 +481,27 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       
       if (useCustomVariations) {
         if (customVariations.length === 0) {
-          throw new Error('Please add at least one custom variation');
+          throw new Error(t('addItem.pleaseAddAtLeastOneCustomVariation'));
         }
       } else {
         if (validColors.length === 0) {
-          throw new Error('Please add at least one color');
+          throw new Error(t('addItem.pleaseAddAtLeastOneColor'));
         }
         const hasStock = validColors.every(color => {
           const colorStock = formData.stock_by_color_size[color] || {};
           return Object.values(colorStock).some(stock => stock > 0);
         });
         if (!hasStock) {
-          throw new Error('Please set stock quantities');
+          throw new Error(t('addItem.pleaseSetStockQuantities'));
         }
       }
 
       if (!formData.name.trim() || !formData.brand.trim() || !formData.category.trim() || !formData.sku.trim()) {
-        throw new Error('Please fill all required fields');
+        throw new Error(t('addItem.pleaseFillAllRequiredFields'));
       }
 
       if (!profile?.brand_id) {
-        throw new Error('You must have a brand to create products');
+        throw new Error(t('addItem.youMustHaveBrandToCreateProducts'));
       }
 
       // Calculate base price (before VAT adjustments)
@@ -574,22 +586,22 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
       // Trigger haptic feedback for success
       await triggerSuccess();
 
-      toast({
-        title: "Success",
-        description: `Product "${formData.name}" created successfully`
-      });
+        toast({
+          title: t('addItem.success'),
+          description: t('addItem.productCreatedSuccessfully', { productName: formData.name })
+        });
 
       if (onSuccess) {
-        onSuccess();
+        onSuccess(formData.name);
       } else {
         router.push('/items');
       }
     } catch (error) {
-      toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to create item",
-        variant: "destructive"
-      });
+        toast({
+          title: t('common.error'),
+          description: error instanceof Error ? error.message : t('addItem.failedToCreateItem'),
+          variant: "destructive"
+        });
     } finally {
       setLoading(false);
     }
@@ -649,23 +661,58 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
   }
 
   return (
-    <div className="fixed inset-0 bg-white z-50 flex flex-col rounded-t-3xl pt-safe" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+    <>
+      {/* Backdrop */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+        className="fixed inset-0 bg-black/40 backdrop-blur-sm"
+        style={{ zIndex: 10001 }}
+        onClick={onClose}
+      />
+      
+      {/* Modal - Full Screen */}
+      <motion.div 
+        initial={{ scale: 0.92, opacity: 0, y: 20 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.92, opacity: 0, y: 20 }}
+        transition={{ 
+          type: 'spring',
+          damping: 35,
+          stiffness: 400,
+          mass: 0.8
+        }}
+        className="fixed inset-0 bg-white dark:bg-black flex flex-col pt-safe shadow-2xl"
+        style={{ 
+          fontFamily: 'Aeonik Pro, sans-serif', 
+          transformOrigin: 'center center',
+          zIndex: 10002,
+          width: '100vw',
+          height: '100vh',
+          maxWidth: '100vw',
+          maxHeight: '100vh',
+          borderRadius: 0,
+          paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+        }}
+      >
       {/* Header */}
       <motion.div 
-        className="bg-white border-b border-gray-100 px-4 py-4"
-        initial={{ y: -100 }}
-        animate={{ y: 0 }}
-        transition={swiftTransition}
+        className="bg-white dark:bg-black border-b border-gray-100 dark:border-gray-800 px-4 py-4"
+        initial={{ y: -100, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ ...swiftTransition, delay: 0.1 }}
       >
         <div className="flex items-center justify-between mb-4">
           <motion.button
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-gray-100"
+            className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-900"
             whileTap={{ scale: 0.95 }}
           >
-            <ArrowLeft className="w-6 h-6 text-gray-900" />
+            <ArrowLeft className="w-6 h-6 text-gray-900 dark:text-white" />
           </motion.button>
-          <h1 className="text-xl font-bold text-gray-900">Add Product</h1>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">{t('products.addProduct')}</h1>
           <div className="w-10" />
         </div>
 
@@ -682,9 +729,9 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
               <div key={step.id} className="flex flex-col items-center flex-1">
                 <motion.div
                   className={`w-10 h-10 rounded-full flex items-center justify-center mb-1 ${
-                    isActive ? 'bg-black text-white' :
+                    isActive ? 'bg-black dark:bg-white text-white dark:text-gray-900' :
                     isCompleted ? 'bg-green-500 text-white' :
-                    'bg-gray-100 text-gray-400'
+                    'bg-gray-100 dark:bg-gray-900 text-gray-400 dark:text-gray-500'
                   }`}
                   initial={false}
                   animate={{
@@ -698,7 +745,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     <Icon className="w-5 h-5" />
                   )}
                 </motion.div>
-                <span className={`text-xs ${isActive ? 'text-black font-medium' : 'text-gray-500'}`}>
+                <span className={`text-xs ${isActive ? 'text-black dark:text-white font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
                   {step.label}
                 </span>
               </div>
@@ -727,13 +774,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.1 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Product Name *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.productName')} *</label>
                   <input
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
-                    placeholder="Enter product name"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterProductName')}
                   />
                 </motion.div>
 
@@ -742,13 +789,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.15 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Brand *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.brand')} *</label>
                   <input
                     type="text"
                     value={formData.brand}
                     onChange={(e) => setFormData(prev => ({ ...prev, brand: e.target.value }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
-                    placeholder="Enter brand name"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterBrandName')}
                   />
                 </motion.div>
 
@@ -757,16 +804,16 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Gender</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.gender')}</label>
                   <select
                     value={formData.gender}
                     onChange={(e) => setFormData(prev => ({ ...prev, gender: e.target.value, category: '' }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all bg-white"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   >
-                    <option value="">No Gender</option>
-                    <option value="Men">Men</option>
-                    <option value="Women">Women</option>
-                    <option value="Children">Children</option>
+                    <option value="">{t('addItem.noGender')}</option>
+                    <option value="Men">{t('addItem.men')}</option>
+                    <option value="Women">{t('addItem.women')}</option>
+                    <option value="Children">{t('addItem.children')}</option>
                   </select>
                 </motion.div>
 
@@ -775,7 +822,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.25 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Category *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.category')} *</label>
                   <select
                     value={formData.category}
                     onChange={(e) => {
@@ -785,13 +832,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         setFormData(prev => ({ ...prev, category: e.target.value }));
                       }
                     }}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all bg-white"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   >
-                    <option value="">Select category</option>
+                    <option value="">{t('addItem.selectCategory')}</option>
                     {getCategoryOptions(formData.gender).map(cat => (
                       <option key={cat} value={cat}>{cat}</option>
                     ))}
-                    <option value="__ADD_CUSTOM__">➕ Add Custom Category</option>
+                    <option value="__ADD_CUSTOM__">➕ {t('addItem.addCustomCategory')}</option>
                   </select>
                 </motion.div>
 
@@ -800,13 +847,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.3 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">SKU *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.sku')} *</label>
                   <input
                     type="text"
                     value={formData.sku}
                     onChange={(e) => setFormData(prev => ({ ...prev, sku: e.target.value }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
-                    placeholder="Enter SKU code"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterSkuCode')}
                   />
                 </motion.div>
               </div>
@@ -820,7 +867,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.1 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Collection Type *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.collectionType')} *</label>
                   <select
                     value={formData.item_type}
                     onChange={(e) => {
@@ -830,12 +877,12 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         setFormData(prev => ({ ...prev, item_type: e.target.value }));
                       }
                     }}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all bg-white"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   >
                     {getCollectionTypes().map(type => (
                       <option key={type} value={type}>{type}</option>
                     ))}
-                    <option value="__ADD_CUSTOM_COLLECTION__">➕ Add Custom Collection Type</option>
+                    <option value="__ADD_CUSTOM_COLLECTION__">➕ {t('addItem.addCustomCollectionType')}</option>
                   </select>
                 </motion.div>
 
@@ -844,12 +891,12 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.15 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.description')}</label>
                   <textarea
                     value={formData.description}
                     onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                    className="w-full h-24 px-4 py-3 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all resize-none"
-                    placeholder="Enter product description"
+                    className="w-full h-24 px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all resize-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterProductDescription')}
                   />
                 </motion.div>
 
@@ -858,13 +905,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Supplier</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.supplier')}</label>
                   <select
                     value={formData.supplier_id}
                     onChange={(e) => setFormData(prev => ({ ...prev, supplier_id: e.target.value }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all bg-white"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                   >
-                    <option value="none">No Supplier</option>
+                    <option value="none">{t('addItem.noSupplier')}</option>
                     {suppliers.map(supplier => (
                       <option key={supplier.id} value={supplier.id}>
                         {supplier.supplier_name} ({supplier.supplier_type})
@@ -879,9 +926,16 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   transition={{ delay: 0.25 }}
                   className="space-y-3"
                 >
-                  <label className="block text-sm font-medium text-gray-700">Tags</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{t('addItem.tags')}</label>
                   <div className="flex flex-wrap gap-2">
-                    {['New', 'Featured', 'Bestseller', 'Sale', 'Trending'].map(tag => {
+                    {[
+                      { key: 'New', label: t('addItem.new') },
+                      { key: 'Featured', label: t('addItem.featured') },
+                      { key: 'Bestseller', label: t('addItem.bestseller') },
+                      { key: 'Sale', label: t('addItem.onSale') },
+                      { key: 'Trending', label: t('addItem.trending') }
+                    ].map(({ key, label }) => {
+                      const tag = key;
                       const isActive = 
                         (tag === 'New' && formData.is_new) ||
                         (tag === 'Featured' && formData.is_featured) ||
@@ -902,12 +956,12 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                           }}
                           className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
                             isActive 
-                              ? 'bg-black text-white' 
-                              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                              ? 'bg-black dark:bg-white text-white dark:text-gray-900' 
+                              : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
                           }`}
                           whileTap={{ scale: 0.95 }}
                         >
-                          {tag}
+                          {label}
                         </motion.button>
                       );
                     })}
@@ -924,7 +978,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.1 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-3">Product Images (Up to 5)</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{t('addItem.productImages')}</label>
                   
                   <div className="grid grid-cols-3 gap-3">
                     {uploadedImages.map((imageUrl, index) => (
@@ -932,11 +986,11 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         key={index}
                         initial={{ scale: 0.8, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="relative aspect-square rounded-2xl overflow-hidden bg-gray-100"
+                        className="relative aspect-square rounded-2xl overflow-hidden bg-gray-100 dark:bg-gray-700"
                       >
                         <img 
                           src={imageUrl} 
-                          alt={`Product ${index + 1}`}
+                          alt={t('addItem.productImage', { number: index + 1 })}
                           className="w-full h-full object-cover"
                         />
                         <button
@@ -950,7 +1004,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     ))}
                     
                     {uploadedImages.length < 5 && (
-                      <label className="aspect-square border-2 border-dashed border-gray-300 rounded-2xl cursor-pointer hover:border-gray-400 transition-colors flex flex-col items-center justify-center bg-gray-50">
+                      <label className="aspect-square border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-2xl cursor-pointer hover:border-gray-400 dark:hover:border-gray-500 transition-colors flex flex-col items-center justify-center bg-gray-50 dark:bg-gray-800">
                         <input
                           type="file"
                           multiple
@@ -960,11 +1014,11 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                           disabled={uploading}
                         />
                         {uploading ? (
-                          <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
+                          <Loader2 className="w-8 h-8 text-gray-400 dark:text-gray-500 animate-spin" />
                         ) : (
                           <>
-                            <Upload className="w-8 h-8 text-gray-400 mb-1" />
-                            <span className="text-xs text-gray-500">Upload</span>
+                            <Upload className="w-8 h-8 text-gray-400 dark:text-gray-500 mb-1" />
+                            <span className="text-xs text-gray-500 dark:text-gray-400">{t('common.upload')}</span>
                           </>
                         )}
                       </label>
@@ -982,15 +1036,15 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.05 }}
-                  className="bg-gray-50 rounded-2xl p-4"
+                  className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-gray-700">Complex Pricing</label>
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('addItem.enableComplexPricing')}</label>
                     <button
                       type="button"
                       onClick={() => setEnableComplexPricing(!enableComplexPricing)}
                       className={`relative w-14 h-7 rounded-full transition-colors ${
-                        enableComplexPricing ? 'bg-black' : 'bg-gray-300'
+                        enableComplexPricing ? 'bg-black dark:bg-white' : 'bg-gray-300 dark:bg-gray-600'
                       }`}
                     >
                       <motion.div
@@ -1000,8 +1054,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       />
                     </button>
                   </div>
-                  <p className="text-xs text-gray-500">
-                    Enable wholesale vs selling rate tracking
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {t('addItem.enableComplexPricingDescription')}
                   </p>
                 </motion.div>
 
@@ -1013,15 +1067,15 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       animate={{ y: 0, opacity: 1 }}
                       transition={{ delay: 0.1 }}
                     >
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Wholesale Price ({getCurrencySymbol()}) *
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                        {t('addItem.wholesalePrice')} ({getCurrencySymbol()}) *
                       </label>
                       <input
                         type="number"
                         step="0.01"
                         value={wholesalePrice}
                         onChange={(e) => handleWholesalePriceChange(e.target.value)}
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
+                        className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                         placeholder="0.00"
                       />
                     </motion.div>
@@ -1031,15 +1085,15 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       animate={{ y: 0, opacity: 1 }}
                       transition={{ delay: 0.15 }}
                     >
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Selling Price ({getCurrencySymbol()}) *
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                        {t('addItem.sellingPrice')} ({getCurrencySymbol()}) *
                       </label>
                       <input
                         type="number"
                         step="0.01"
                         value={sellingPrice}
                         onChange={(e) => handleSellingPriceChange(e.target.value)}
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
+                        className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                         placeholder="0.00"
                       />
                     </motion.div>
@@ -1048,26 +1102,26 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       <motion.div
                         initial={{ scale: 0.95, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="bg-blue-50 border border-blue-200 rounded-2xl p-4 space-y-3"
+                        className="bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-2xl p-4 space-y-3"
                       >
-                        <h4 className="font-semibold text-blue-900 text-sm">Profit Analysis</h4>
+                        <h4 className="font-semibold text-blue-900 dark:text-blue-300 text-sm">{t('addItem.profitAnalysis')}</h4>
                         <div className="space-y-2 text-sm">
                           <div className="flex items-center justify-between">
-                            <span className="text-gray-600">Profit Margin:</span>
+                            <span className="text-gray-600 dark:text-gray-400">{t('addItem.profitMargin')}:</span>
                             <span className={`font-semibold ${profitMargin >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                               {profitMargin.toFixed(2)}%
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className="text-gray-600">Profit Amount:</span>
+                            <span className="text-gray-600 dark:text-gray-400">{t('addItem.profitAmount')}:</span>
                             <span className={`font-semibold ${(parseFloat(sellingPrice) - parseFloat(wholesalePrice)) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                               {getCurrencySymbol()}{(parseFloat(sellingPrice) - parseFloat(wholesalePrice)).toFixed(2)}
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className="text-gray-600">Cost Ratio:</span>
-                            <span className="font-semibold text-gray-900">
-                              {wholesalePrice ? ((parseFloat(wholesalePrice) / parseFloat(sellingPrice)) * 100).toFixed(1) : 0}% cost
+                            <span className="text-gray-600 dark:text-gray-400">{t('addItem.costRatio')}:</span>
+                            <span className="font-semibold text-gray-900 dark:text-white">
+                              {wholesalePrice ? ((parseFloat(wholesalePrice) / parseFloat(sellingPrice)) * 100).toFixed(1) : 0}% {t('addItem.cost')}
                             </span>
                           </div>
                         </div>
@@ -1083,15 +1137,15 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     animate={{ y: 0, opacity: 1 }}
                     transition={{ delay: 0.1 }}
                   >
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Price ({getCurrencySymbol()}) *
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      {t('addItem.originalPrice')} ({getCurrencySymbol()}) *
                     </label>
                     <input
                       type="number"
                       step="0.01"
                       value={formData.original_price}
                       onChange={(e) => setFormData(prev => ({ ...prev, original_price: e.target.value }))}
-                      className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
+                      className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                       placeholder="0.00"
                     />
                   </motion.div>
@@ -1103,12 +1157,12 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.15 }}
                 >
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Discount %</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.discountPercentage')}</label>
                   <input
                     type="number"
                     value={formData.discount_percentage}
                     onChange={(e) => setFormData(prev => ({ ...prev, discount_percentage: e.target.value }))}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                     placeholder="0"
                   />
                 </motion.div>
@@ -1118,10 +1172,10 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.2 }}
-                  className="bg-gray-50 rounded-2xl p-4"
+                  className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-gray-700">Standard VAT</label>
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('addItem.enableStandardVAT')}</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -1136,7 +1190,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         }
                       }}
                       className={`relative w-14 h-7 rounded-full transition-colors ${
-                        enableStandardVAT ? 'bg-black' : 'bg-gray-300'
+                        enableStandardVAT ? 'bg-black dark:bg-white' : 'bg-gray-300 dark:bg-gray-600'
                       }`}
                     >
                       <motion.div
@@ -1148,46 +1202,46 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   </div>
                   {enableStandardVAT && (
                     <div className="mt-4 space-y-3">
-                      <p className="text-xs text-gray-500 mb-2">
-                        Spensit is not currently authorized by the NBR to calculate VAT. Users can add Standard VAT of 15% for Bangladesh.
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                        {t('addItem.standardVATDisclaimer')}
                       </p>
                       
                       <div className="space-y-2">
-                        <label className="text-xs font-medium text-gray-700">VAT Type</label>
+                        <label className="text-xs font-medium text-gray-700 dark:text-gray-300">{t('addItem.vatType')}</label>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
                             onClick={() => setVatType('inclusive')}
                             className={`h-12 rounded-full border-2 transition-all ${
                               vatType === 'inclusive'
-                                ? 'border-black bg-black text-white'
-                                : 'border-gray-200 bg-white text-gray-700'
+                                ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-gray-900'
+                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
                             }`}
                           >
-                            Inclusive
+                            {t('addItem.inclusive')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setVatType('exclusive')}
                             className={`h-12 rounded-full border-2 transition-all ${
                               vatType === 'exclusive'
-                                ? 'border-black bg-black text-white'
-                                : 'border-gray-200 bg-white text-gray-700'
+                                ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-gray-900'
+                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
                             }`}
                           >
-                            Exclusive
+                            {t('addItem.exclusive')}
                           </button>
                         </div>
                       </div>
 
                       {vatType === 'inclusive' && (
-                        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                          VAT will be calculated and added to the price of this item (15% will be added to the product price).
+                        <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-2">
+                          {t('addItem.vatInclusiveDescription')}
                         </p>
                       )}
                       {vatType === 'exclusive' && (
-                        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                          VAT will be charged to customers (15% VAT will be added to the final price).
+                        <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-2">
+                          {t('addItem.vatExclusiveDescription')}
                         </p>
                       )}
                     </div>
@@ -1199,10 +1253,10 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.25 }}
-                  className="bg-gray-50 rounded-2xl p-4"
+                  className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-gray-700">Custom VAT</label>
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('addItem.enableCustomVAT')}</label>
                     <button
                       type="button"
                       onClick={() => {
@@ -1217,7 +1271,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         }
                       }}
                       className={`relative w-14 h-7 rounded-full transition-colors ${
-                        enableCustomVAT ? 'bg-black' : 'bg-gray-300'
+                        enableCustomVAT ? 'bg-black dark:bg-white' : 'bg-gray-300 dark:bg-gray-600'
                       }`}
                     >
                       <motion.div
@@ -1229,58 +1283,58 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   </div>
                   {enableCustomVAT && (
                     <div className="mt-4 space-y-3">
-                      <p className="text-xs text-gray-500 mb-2">
-                        Spensit is not currently authorized by the NBR to calculate VAT.
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                        {t('addItem.vatDisclaimer')}
                       </p>
                       
                       <div>
-                        <label className="block text-xs font-medium text-gray-700 mb-2">Custom VAT Percentage (%)</label>
+                        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.customVATPercentage')} (%)</label>
                         <input
                           type="number"
                           step="0.01"
                           value={customVATPercentage}
                           onChange={(e) => setCustomVATPercentage(e.target.value)}
-                          className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           placeholder="0.00"
                         />
                       </div>
 
                       <div className="space-y-2">
-                        <label className="text-xs font-medium text-gray-700">VAT Type</label>
+                        <label className="text-xs font-medium text-gray-700 dark:text-gray-300">VAT Type</label>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
                             onClick={() => setVatType('inclusive')}
                             className={`h-12 rounded-full border-2 transition-all ${
                               vatType === 'inclusive'
-                                ? 'border-black bg-black text-white'
-                                : 'border-gray-200 bg-white text-gray-700'
+                                ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-gray-900'
+                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
                             }`}
                           >
-                            Inclusive
+                            {t('addItem.inclusive')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setVatType('exclusive')}
                             className={`h-12 rounded-full border-2 transition-all ${
                               vatType === 'exclusive'
-                                ? 'border-black bg-black text-white'
-                                : 'border-gray-200 bg-white text-gray-700'
+                                ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-gray-900'
+                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300'
                             }`}
                           >
-                            Exclusive
+                            {t('addItem.exclusive')}
                           </button>
                         </div>
                       </div>
 
                       {vatType === 'inclusive' && customVATPercentage && (
-                        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                          VAT will be calculated and added to the price of this item ({customVATPercentage}% will be added to the product price).
+                        <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-2">
+                          {t('addItem.vatInclusiveCustomDescription', { percentage: customVATPercentage })}
                         </p>
                       )}
                       {vatType === 'exclusive' && customVATPercentage && (
-                        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                          VAT will be charged to customers ({customVATPercentage}% VAT will be added to the final price).
+                        <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 rounded-lg p-2">
+                          {t('addItem.vatExclusiveCustomDescription', { percentage: customVATPercentage })}
                         </p>
                       )}
                     </div>
@@ -1292,11 +1346,11 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   <motion.div
                     initial={{ scale: 0.95, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
-                    className="bg-green-50 border border-green-200 rounded-2xl p-4"
+                    className="bg-green-50 dark:bg-green-900/30 border border-green-200 dark:border-green-800 rounded-2xl p-4"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-sm text-gray-600">Final Price:</span>
-                      <span className="text-xl font-bold text-green-600">
+                      <span className="text-sm text-gray-600 dark:text-gray-400">{t('addItem.finalPrice')}:</span>
+                      <span className="text-xl font-bold text-green-600 dark:text-green-400">
                         {getCurrencySymbol()}{(parseFloat(formData.original_price || '0') * (1 - parseFloat(formData.discount_percentage) / 100)).toFixed(2)}
                       </span>
                     </div>
@@ -1312,15 +1366,15 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                   initial={{ y: 20, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   transition={{ delay: 0.1 }}
-                  className="bg-gray-50 rounded-2xl p-4"
+                  className="bg-gray-50 dark:bg-gray-800 rounded-2xl p-4"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium text-gray-700">Use Custom Variations</label>
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('addItem.useCustomVariations')}</label>
                     <button
                       type="button"
                       onClick={() => setUseCustomVariations(!useCustomVariations)}
                       className={`relative w-14 h-7 rounded-full transition-colors ${
-                        useCustomVariations ? 'bg-black' : 'bg-gray-300'
+                        useCustomVariations ? 'bg-black dark:bg-white' : 'bg-gray-300 dark:bg-gray-600'
                       }`}
                     >
                       <motion.div
@@ -1330,8 +1384,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       />
                     </button>
                   </div>
-                  <p className="text-xs text-gray-500">
-                    Enable for flexible variations (Size + Color, Version + Year, etc.)
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {t('addItem.useCustomVariationsDescription')}
                   </p>
                 </motion.div>
 
@@ -1342,17 +1396,17 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       animate={{ y: 0, opacity: 1 }}
                       transition={{ delay: 0.15 }}
                     >
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Size Type</label>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.sizeType')}</label>
                       <select
                         value={selectedSizeType}
                         onChange={(e) => setSelectedSizeType(e.target.value as keyof typeof sizeOptions)}
-                        className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all bg-white"
+                        className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                       >
-                        <option value="standard">Standard (XS-XXL)</option>
-                        <option value="numeric">Numeric (36-46)</option>
-                        <option value="shoes">Shoes (6-12)</option>
-                        <option value="kids">Kids (2Y-10Y)</option>
-                        <option value="one_size">One Size</option>
+                        <option value="standard">{t('addItem.sizeStandard')}</option>
+                        <option value="numeric">{t('addItem.sizeNumeric')}</option>
+                        <option value="shoes">{t('addItem.sizeShoes')}</option>
+                        <option value="kids">{t('addItem.sizeKids')}</option>
+                        <option value="one_size">{t('addItem.sizeOneSize')}</option>
                       </select>
                     </motion.div>
 
@@ -1362,10 +1416,10 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         initial={{ y: 20, opacity: 0 }}
                         animate={{ y: 0, opacity: 1 }}
                         transition={{ delay: 0.2 + colorIndex * 0.05 }}
-                        className="bg-white rounded-2xl border border-gray-200 p-4"
+                        className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 p-4"
                       >
                         <div className="flex items-center gap-2 mb-3">
-                          <Palette className="w-5 h-5 text-gray-600" />
+                          <Palette className="w-5 h-5 text-gray-600 dark:text-gray-400" />
                           <input
                             type="text"
                             value={color}
@@ -1374,8 +1428,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                               newColors[colorIndex] = e.target.value;
                               setFormData(prev => ({ ...prev, colors: newColors }));
                             }}
-                            className="flex-1 h-10 px-3 rounded-lg border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none"
-                            placeholder="Color name"
+                            className="flex-1 h-10 px-3 rounded-lg border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                            placeholder={t('addItem.colorName')}
                           />
                           {formData.colors.length > 1 && (
                             <button
@@ -1384,7 +1438,7 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                                 const newColors = formData.colors.filter((_, i) => i !== colorIndex);
                                 setFormData(prev => ({ ...prev, colors: newColors }));
                               }}
-                              className="w-10 h-10 rounded-lg bg-red-50 text-red-500 flex items-center justify-center"
+                              className="w-10 h-10 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-500 dark:text-red-400 flex items-center justify-center"
                             >
                               <X className="w-5 h-5" />
                             </button>
@@ -1394,13 +1448,13 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                         <div className="grid grid-cols-3 gap-2">
                           {sizeOptions[selectedSizeType].map((size) => (
                             <div key={size} className="space-y-1">
-                              <label className="block text-xs text-gray-600">{size}</label>
+                              <label className="block text-xs text-gray-600 dark:text-gray-400">{size}</label>
                               <input
                                 type="number"
                                 min="0"
                                 value={formData.stock_by_color_size[color]?.[size] || ''}
                                 onChange={(e) => handleStockChange(color, size, e.target.value)}
-                                className="w-full h-10 px-2 rounded-lg border border-gray-200 focus:border-black focus:ring-1 focus:ring-black/5 outline-none text-center"
+                                className="w-full h-10 px-2 rounded-lg border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-1 focus:ring-black/5 dark:focus:ring-white/5 outline-none text-center bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                                 placeholder="0"
                               />
                             </div>
@@ -1412,11 +1466,11 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     <motion.button
                       type="button"
                       onClick={() => setFormData(prev => ({ ...prev, colors: [...prev.colors, ''] }))}
-                      className="w-full h-12 rounded-full border-2 border-dashed border-gray-300 text-gray-600 hover:border-gray-400 hover:bg-gray-50 transition-all flex items-center justify-center gap-2"
+                      className="w-full h-12 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800 transition-all flex items-center justify-center gap-2"
                       whileTap={{ scale: 0.98 }}
                     >
                       <Plus className="w-5 h-5" />
-                      Add Color
+                      {t('addItem.addColor')}
                     </motion.button>
                   </div>
                 ) : (
@@ -1449,36 +1503,36 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => setProductType('clothes')}
-                  className="h-12 rounded-full border-2 border-gray-200 hover:border-black transition"
+                  className="h-12 rounded-full border-2 border-gray-200 dark:border-gray-700 hover:border-black dark:hover:border-white transition bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                 >
-                  Clothes
+                  {t('items.clothes')}
                 </button>
                 <button
                   onClick={() => setProductType('electronics')}
-                  className="h-12 rounded-full border-2 border-gray-200 hover:border-black transition"
+                  className="h-12 rounded-full border-2 border-gray-200 dark:border-gray-700 hover:border-black dark:hover:border-white transition bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                 >
-                  Electronics
+                  {t('items.electronics')}
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-3 mt-3">
                 <button
                   onClick={() => setProductType('other')}
-                  className="h-12 rounded-full border-2 border-gray-200 hover:border-black transition"
+                  className="h-12 rounded-full border-2 border-gray-200 dark:border-gray-700 hover:border-black dark:hover:border-white transition bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                 >
-                  Other
+                  {t('items.other')}
                 </button>
               </div>
-              <div className="text-xs text-gray-500 text-center">Choose a product type to continue</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 text-center">{t('addItem.chooseProductType')}</div>
             </div>
           ) : (
             <div className="flex items-center gap-3">
               {currentStep > 0 && (
                 <motion.button
                   onClick={prevStep}
-                  className="h-12 px-6 rounded-full bg-gray-100 text-gray-700 font-medium"
+                  className="h-12 px-6 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium"
                   whileTap={{ scale: 0.98 }}
                 >
-                  Back
+                  {t('common.back')}
                 </motion.button>
               )}
               
@@ -1487,24 +1541,24 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                 disabled={!canProceed() || loading}
                 className={`flex-1 h-12 rounded-full font-medium flex items-center justify-center gap-2 ${
                   canProceed() && !loading
-                    ? 'bg-black text-white'
-                    : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                    ? 'bg-black dark:bg-white text-white dark:text-gray-900'
+                    : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed'
                 }`}
                 whileTap={canProceed() && !loading ? { scale: 0.98 } : {}}
               >
                 {loading ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    Creating...
+                    {t('addItem.creating')}
                   </>
                 ) : currentStep === steps.length - 1 ? (
                   <>
                     <Sparkles className="w-5 h-5" />
-                    Create Product
+                    {t('addItem.createProduct')}
                   </>
                 ) : (
                   <>
-                    Continue
+                    {t('common.continue')}
                     <ChevronRight className="w-5 h-5" />
                   </>
                 )}
@@ -1519,38 +1573,49 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
         {showAddCategoryDialog && (
           <>
             <motion.div
-              className="fixed inset-0 bg-black/40 z-50"
+              className="fixed inset-0 bg-black/40"
+              style={{ zIndex: 10003 }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAddCategoryDialog(false)}
             />
             <motion.div
-              className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 p-6 pb-8"
+              className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] rounded-t-3xl flex flex-col max-h-[85vh]"
+              style={{ 
+                zIndex: 10004,
+                paddingBottom: 'max(env(safe-area-inset-bottom), 24px)' 
+              }}
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={swiftTransition}
             >
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-bold text-gray-900">Add Custom Category</h3>
+              {/* Drag Handle */}
+              <div className="flex justify-center pt-3 pb-4">
+                <div className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full" />
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 pb-6">
+                <div className="flex justify-between items-center mb-4">
+                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('addItem.addCustomCategory')}</h1>
                 <button
                   onClick={() => setShowAddCategoryDialog(false)}
-                  className="p-2 rounded-full hover:bg-gray-100"
+                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
-                  <X className="w-5 h-5 text-gray-500" />
+                  <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                 </button>
               </div>
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Category Name *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.category')} {t('common.name')} *</label>
                   <input
                     type="text"
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
-                    placeholder="Enter category name"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterCategoryName')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1559,8 +1624,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     }}
                   />
                 </div>
-                <p className="text-sm text-gray-600">
-                  This category will be added for <strong>{formData.gender || 'No Gender'}</strong> products.
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {t('addItem.thisCategoryWillBeAddedFor', { gender: formData.gender || t('addItem.noGender') })}
                 </p>
                 <div className="flex gap-3">
                   <button
@@ -1568,22 +1633,23 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       setShowAddCategoryDialog(false);
                       setNewCategoryName('');
                     }}
-                    className="flex-1 h-12 rounded-full bg-gray-100 text-gray-700 font-medium"
+                    className="flex-1 h-12 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     onClick={handleAddCustomCategory}
                     disabled={!newCategoryName.trim()}
                     className={`flex-1 h-12 rounded-full font-medium ${
                       newCategoryName.trim()
-                        ? 'bg-black text-white'
-                        : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                        ? 'bg-black dark:bg-white text-white dark:text-gray-900'
+                        : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed'
                     }`}
                   >
-                    Add Category
+                    {t('addItem.addCategoryButton')}
                   </button>
                 </div>
+              </div>
               </div>
             </motion.div>
           </>
@@ -1595,38 +1661,49 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
         {showAddCollectionTypeDialog && (
           <>
             <motion.div
-              className="fixed inset-0 bg-black/40 z-50"
+              className="fixed inset-0 bg-black/40"
+              style={{ zIndex: 10003 }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAddCollectionTypeDialog(false)}
             />
             <motion.div
-              className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 p-6 pb-8"
+              className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] rounded-t-3xl flex flex-col max-h-[85vh]"
+              style={{ 
+                zIndex: 10004,
+                paddingBottom: 'max(env(safe-area-inset-bottom), 24px)' 
+              }}
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={swiftTransition}
             >
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-bold text-gray-900">Add Custom Collection Type</h3>
+              {/* Drag Handle */}
+              <div className="flex justify-center pt-3 pb-4">
+                <div className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full" />
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-6 pb-6">
+                <div className="flex justify-between items-center mb-4">
+                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('addItem.addCustomCollectionType')}</h1>
                 <button
                   onClick={() => setShowAddCollectionTypeDialog(false)}
-                  className="p-2 rounded-full hover:bg-gray-100"
+                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
-                  <X className="w-5 h-5 text-gray-500" />
+                  <X className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                 </button>
               </div>
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Collection Type Name *</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('addItem.collectionType')} {t('common.name')} *</label>
                   <input
                     type="text"
                     value={newCollectionTypeName}
                     onChange={(e) => setNewCollectionTypeName(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 focus:border-black focus:ring-2 focus:ring-black/5 outline-none transition-all"
-                    placeholder="Enter collection type name"
+                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-700 focus:border-black dark:focus:border-white focus:ring-2 focus:ring-black/5 dark:focus:ring-white/5 outline-none transition-all bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                    placeholder={t('addItem.enterCollectionTypeName')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1635,8 +1712,8 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                     }}
                   />
                 </div>
-                <p className="text-sm text-gray-600">
-                  This collection type will be available for all products.
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {t('addItem.collectionTypeAvailableForAll')}
                 </p>
                 <div className="flex gap-3">
                   <button
@@ -1644,28 +1721,30 @@ export const MobileAddItemView: React.FC<MobileAddItemViewProps> = ({ onClose, o
                       setShowAddCollectionTypeDialog(false);
                       setNewCollectionTypeName('');
                     }}
-                    className="flex-1 h-12 rounded-full bg-gray-100 text-gray-700 font-medium"
+                    className="flex-1 h-12 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     onClick={handleAddCustomCollectionType}
                     disabled={!newCollectionTypeName.trim()}
                     className={`flex-1 h-12 rounded-full font-medium ${
                       newCollectionTypeName.trim()
-                        ? 'bg-black text-white'
-                        : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                        ? 'bg-black dark:bg-white text-white dark:text-gray-900'
+                        : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed'
                     }`}
                   >
-                    Add Collection Type
+                    {t('addItem.addCollectionTypeButton')}
                   </button>
                 </div>
+              </div>
               </div>
             </motion.div>
           </>
         )}
       </AnimatePresence>
-    </div>
+    </motion.div>
+    </>
   );
 };
 

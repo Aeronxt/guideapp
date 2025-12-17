@@ -12,6 +12,7 @@ import {
   Globe
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
 
@@ -28,6 +29,7 @@ interface MobileToolsViewProps {
   onGeneralSettings: () => void;
   integrations: Integration[];
   currency: string;
+  onIntegrationClick?: (integration: Integration) => void;
 }
 
 const swiftTransition = {
@@ -40,11 +42,18 @@ const swiftTransition = {
 export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
   onGeneralSettings,
   integrations,
-  currency
+  currency,
+  onIntegrationClick
 }) => {
   const { t } = useLanguage();
   const router = useRouter();
+  const { theme, mode, getThemeVideoPath } = useTheme();
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'payment' | 'shipping'>('all');
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
+  const isDarkMode = mode === 'dark';
 
   const categories = [
     { value: 'all', label: t('tools.all') },
@@ -68,54 +77,31 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
   const filteredIntegrations = getFilteredIntegrations();
 
   return (
-    <div className="fixed inset-0 bg-gray-50 flex flex-col" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+    <div className={`fixed inset-0 flex flex-col ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}`} style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
       {/* Header */}
       <motion.div 
         className="bg-transparent px-4 pt-6 pb-4"
         initial={{ y: -100 }}
         animate={{ y: 0 }}
         transition={swiftTransition}
+        style={{ paddingTop: 'calc(47px + env(safe-area-inset-top))' }}
       >
-        {/* Swipe indicator */}
-        <div className="flex justify-center mb-3">
-          <div className="w-10 h-1 bg-gray-300 rounded-full" />
-        </div>
-        
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
             <motion.button
               onClick={() => router.push('/dashboard')}
-              className="p-2 rounded-full hover:bg-gray-100 active:bg-gray-200"
+              className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700"
               whileTap={{ scale: 0.95 }}
             >
-              <ArrowLeft className="w-6 h-6 text-gray-900" />
+              <ArrowLeft className="w-6 h-6 text-gray-900 dark:text-white" />
             </motion.button>
-            <h1 className="text-2xl font-bold text-gray-900">{t('tools.title')}</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('tools.title')}</h1>
           </div>
         </div>
 
-        <p className="text-sm text-gray-500 mb-4">
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
           {t('tools.integrationsDescription')}
         </p>
-
-        {/* Category Pills */}
-        <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
-          {categories.map((category) => (
-            <motion.button
-              key={category.value}
-              onClick={() => setSelectedCategory(category.value as any)}
-              className={cn(
-                "px-4 py-2 rounded-full font-medium text-sm whitespace-nowrap transition-colors",
-                selectedCategory === category.value
-                  ? "bg-black text-white"
-                  : "bg-white text-gray-600"
-              )}
-              whileTap={{ scale: 0.95 }}
-            >
-              {category.label}
-            </motion.button>
-          ))}
-        </div>
       </motion.div>
 
       {/* Content */}
@@ -127,25 +113,25 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...swiftTransition, delay: 0.1 }}
           onClick={onGeneralSettings}
-          className="bg-white rounded-3xl p-5 shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+          className="bg-white dark:bg-gray-800 rounded-3xl p-5 shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
         >
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
               <Settings className="w-7 h-7 text-white" />
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="font-semibold text-gray-900 text-base">General Settings</h3>
-              <p className="text-sm text-gray-500 truncate">Currency: {currency}</p>
+              <h3 className="font-semibold text-gray-900 dark:text-white text-base">{t('tools.generalSettings')}</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400 truncate">{t('tools.currency')}: {currency}</p>
             </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
+            <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
           </div>
         </motion.div>
 
         {/* Integrations Section */}
         <div className="pt-2">
-          <h2 className="text-lg font-bold text-gray-900 mb-3 px-1">
-            Integrations
-            <span className="text-sm font-normal text-gray-500 ml-2">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-3 px-1">
+            {t('tools.integrations')}
+            <span className="text-sm font-normal text-gray-500 dark:text-gray-400 ml-2">
               ({filteredIntegrations.length})
             </span>
           </h2>
@@ -157,15 +143,21 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ ...swiftTransition, delay: 0.15 + (index * 0.05) }}
-                onClick={integration.onConnect}
+                onClick={() => {
+                  if (onIntegrationClick) {
+                    onIntegrationClick(integration);
+                  } else {
+                    integration.onConnect();
+                  }
+                }}
                 className={cn(
-                  "bg-white rounded-3xl p-4 shadow-sm active:scale-[0.98] transition-transform cursor-pointer",
+                  "bg-white dark:bg-gray-800 rounded-3xl p-4 shadow-sm active:scale-[0.98] transition-transform cursor-pointer",
                   integration.className
                 )}
               >
                 <div className="flex items-center gap-4">
                   {/* Integration Icon */}
-                  <div className="w-14 h-14 rounded-2xl bg-gray-50 flex items-center justify-center overflow-hidden flex-shrink-0">
+                  <div className="w-14 h-14 rounded-2xl bg-gray-50 dark:bg-gray-700 flex items-center justify-center overflow-hidden flex-shrink-0">
                     <img
                       src={integration.icon}
                       alt={integration.name}
@@ -176,7 +168,7 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
                   {/* Integration Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-semibold text-gray-900 text-base truncate">
+                      <h3 className="font-semibold text-gray-900 dark:text-white text-base truncate">
                         {integration.name}
                       </h3>
                       {integration.isConnected && (
@@ -185,7 +177,7 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <p className="text-sm text-gray-500 line-clamp-2">
+                    <p className="text-sm text-gray-500 dark:text-gray-400 line-clamp-2">
                       {integration.description}
                     </p>
                   </div>
@@ -193,12 +185,12 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
                   {/* Status Indicator */}
                   <div className="flex-shrink-0">
                     {integration.isConnected ? (
-                      <div className="px-3 py-1.5 rounded-full bg-green-50 text-green-700 text-xs font-medium">
-                        Active
+                      <div className="px-3 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-medium">
+                        {t('tools.active')}
                       </div>
                     ) : (
-                      <div className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium">
-                        Setup
+                      <div className="px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-xs font-medium">
+                        {t('tools.setup')}
                       </div>
                     )}
                   </div>
@@ -215,10 +207,10 @@ export const MobileToolsView: React.FC<MobileToolsViewProps> = ({
             animate={{ opacity: 1 }}
             transition={swiftTransition}
           >
-            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-              <Globe className="w-8 h-8 text-gray-400" />
+            <div className="w-16 h-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4">
+              <Globe className="w-8 h-8 text-gray-400 dark:text-gray-500" />
             </div>
-            <p className="text-gray-500">No integrations found in this category</p>
+            <p className="text-gray-500 dark:text-gray-400">{t('tools.noIntegrationsFound')}</p>
           </motion.div>
         )}
 

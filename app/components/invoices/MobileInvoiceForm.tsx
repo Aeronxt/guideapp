@@ -30,11 +30,12 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
-  Minus
+  Minus,
+  MapPin
 } from 'lucide-react';
-import { CustomerBrowser } from '@/app/components/customers/CustomerBrowser';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useCurrency, CURRENCY_OPTIONS } from '@/contexts/CurrencyContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { Button } from '@/app/components/ui/button';
@@ -42,6 +43,7 @@ import { Input } from '@/app/components/ui/input';
 import { Badge } from '@/app/components/ui/badge';
 import { Textarea } from '@/app/components/ui/textarea';
 import type { Database } from '@/integrations/supabase/types';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 
 interface InvoiceItem {
   description: string;
@@ -97,8 +99,8 @@ const MobileProductCard = ({ product, currency, onSelect, isSelected }: {
   <div 
     className={`border rounded-2xl p-4 cursor-pointer transition-all duration-200 active:scale-[0.98] ${
       isSelected 
-        ? 'border-blue-500 bg-blue-50 shadow-md' 
-        : 'border-gray-200 bg-white'
+        ? 'border-blue-500 dark:border-blue-400 bg-blue-50 dark:bg-blue-900/30 shadow-md' 
+        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'
     }`}
     onClick={() => onSelect(product)}
   >
@@ -110,15 +112,15 @@ const MobileProductCard = ({ product, currency, onSelect, isSelected }: {
           className="w-16 h-16 rounded-xl object-cover flex-shrink-0"
         />
       ) : (
-        <div className="w-16 h-16 rounded-xl bg-gray-100 flex items-center justify-center flex-shrink-0">
-          <Package className="text-gray-400" size={24} />
+        <div className="w-16 h-16 rounded-xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
+          <Package className="text-gray-400 dark:text-gray-500" size={24} />
         </div>
       )}
       <div className="flex-grow min-w-0">
-        <h3 className="font-semibold text-sm mb-1 line-clamp-2">{product.name}</h3>
-        <p className="text-xs text-gray-500 mb-1">{product.brand}</p>
+        <h3 className="font-semibold text-sm mb-1 line-clamp-2 text-gray-900 dark:text-white">{product.name}</h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{product.brand}</p>
         <div className="flex justify-between items-center">
-          <span className="font-bold text-blue-600 text-sm">
+          <span className="font-bold text-blue-600 dark:text-blue-400 text-sm">
             {currency === 'USD' ? '$' : currency} {(product.price || product.original_price || 0).toFixed(2)}
           </span>
           <Badge variant="secondary" className="text-xs">
@@ -132,8 +134,17 @@ const MobileProductCard = ({ product, currency, onSelect, isSelected }: {
 
 export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormProps) {
   const { profile, brand, user } = useAuth();
-  const { currency: defaultCurrency } = useCurrency();
+  const { currency: defaultCurrency, formatAmount } = useCurrency();
+  const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const invoiceDateInputRef = useRef<HTMLInputElement>(null);
+  const dueDateInputRef = useRef<HTMLInputElement>(null);
+
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
 
   const [currentStep, setCurrentStep] = useState(1);
   const [invoice, setInvoice] = useState({
@@ -179,6 +190,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
   const [showProductBrowser, setShowProductBrowser] = useState(false);
   const [showCustomerBrowser, setShowCustomerBrowser] = useState(false);
   const [sendEmailToCustomer, setSendEmailToCustomer] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const successDataRef = useRef<{ invoiceNumber: string } | null>(null);
   
   // Stock management state
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
@@ -189,6 +202,11 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
   const [productsLoading, setProductsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  
+  // Customer browser state
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customerSearchTerm, setCustomerSearchTerm] = useState('');
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
 
   // Mobile-specific states
   const [expandedSections, setExpandedSections] = useState({
@@ -316,8 +334,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
     } catch (error) {
       console.error('Error fetching products:', error);
       toast({
-        title: "Error",
-        description: "Failed to fetch products",
+        title: getTranslation('invoice.error', 'Error'),
+        description: getTranslation('invoice.failedToFetchProducts', 'Failed to fetch products'),
         variant: "destructive"
       });
     } finally {
@@ -335,8 +353,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
   const addProductToItems = (product: any, color?: string, size?: string, quantity = 1) => {
     if (product.stock_by_color_size && (!color || !size)) {
       toast({
-        title: "Selection Required",
-        description: "Please select both color and size for this product",
+        title: getTranslation('invoice.selectionRequired', 'Selection Required'),
+        description: getTranslation('invoice.pleaseSelectBothColorAndSize', 'Please select both color and size'),
         variant: "destructive"
       });
       return;
@@ -346,8 +364,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
       const availableStock = product.stock_by_color_size[color]?.[size] || 0;
       if (quantity > availableStock) {
         toast({
-          title: "Insufficient Stock",
-          description: `Only ${availableStock} items available in ${color} ${size}`,
+          title: getTranslation('invoice.insufficientStock', 'Insufficient Stock'),
+          description: getTranslation('invoice.onlyItemsAvailable', `Only ${availableStock} items available in ${color} / ${size}`, { availableStock: String(availableStock), color, size }),
           variant: "destructive"
         });
         return;
@@ -420,12 +438,61 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
     }
   }, [showProductBrowser, profile?.brand_id]);
 
+  // Fetch customers
+  const fetchCustomers = async () => {
+    if (!brand?.id) return;
+    
+    try {
+      setLoadingCustomers(true);
+      const { data, error } = await supabase
+        .from('clientcustomers')
+        .select('*')
+        .eq('brand_id', brand.id)
+        .order('customer_name', { ascending: true });
+
+      if (error) {
+        console.error('Error fetching customers:', error);
+        return;
+      }
+
+      setCustomers(data || []);
+    } catch (error) {
+      console.error('Error fetching customers:', error);
+    } finally {
+      setLoadingCustomers(false);
+    }
+  };
+
+  // Fetch customers when customer browser opens
+  useEffect(() => {
+    if (showCustomerBrowser && brand?.id) {
+      fetchCustomers();
+    }
+  }, [showCustomerBrowser, brand?.id]);
+
+  // Handle customer selection
+  const handleCustomerSelect = (customer: any) => {
+    setInvoice(prev => ({
+      ...prev,
+      to: {
+        name: customer.customer_name || '',
+        details: customer.email_address || customer.phone_number || ''
+      },
+      customer_phone_number: customer.phone_number || ''
+    }));
+    setShowCustomerBrowser(false);
+    toast({
+      title: getTranslation('invoice.customerSelected', 'Customer Selected'),
+      description: getTranslation('invoice.customerDetailsLoaded', `Customer details loaded for ${customer.customer_name || getTranslation('invoice.customer', 'Customer')}`, { customerName: customer.customer_name || getTranslation('invoice.customer', 'Customer') })
+    });
+  };
+
   // Handle form submission
   const handleSubmit = async () => {
     if (!invoice.to.name || !invoice.to.details) {
       toast({
-        title: "Missing Information",
-        description: "Please fill in customer details",
+        title: getTranslation('invoice.missingInformation', 'Missing Information'),
+        description: getTranslation('invoice.pleaseFillInCustomerDetails', 'Please fill in customer details'),
         variant: "destructive"
       });
       return;
@@ -433,8 +500,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
 
     if (invoice.items.some(item => !item.description || item.rate <= 0)) {
       toast({
-        title: "Invalid Items",
-        description: "Please ensure all items have descriptions and valid rates",
+        title: getTranslation('invoice.invalidItems', 'Invalid Items'),
+        description: getTranslation('invoice.pleaseEnsureAllItemsHaveDescriptions', 'Please ensure all items have descriptions'),
         variant: "destructive"
       });
       return;
@@ -476,8 +543,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
       if (error) throw error;
 
       toast({
-        title: "Success",
-        description: "Invoice created successfully",
+        title: getTranslation('invoice.success', 'Success'),
+        description: getTranslation('invoice.invoiceCreatedSuccessfully', 'Invoice created successfully'),
       });
 
       if (sendEmailToCustomer && invoice.to.details) {
@@ -499,13 +566,21 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
         }
       }
 
-      onSuccess();
+      // Store success data in ref so it persists after modal closes
+      successDataRef.current = { invoiceNumber: invoice.invoiceNumber };
+
+      // Close the modal first (hide it)
       onClose();
+      
+      // Show success modal after a small delay to allow modal to close animation
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 300);
     } catch (error) {
       console.error('Error creating invoice:', error);
       toast({
-        title: "Error",
-        description: "Failed to create invoice",
+        title: getTranslation('invoice.error', 'Error'),
+        description: getTranslation('invoice.failedToCreateInvoice', 'Failed to create invoice'),
         variant: "destructive"
       });
     } finally {
@@ -515,10 +590,10 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
 
   // Mobile step navigation
   const steps = [
-    { id: 1, title: "Customer", icon: User },
-    { id: 2, title: "Items", icon: Package },
-    { id: 3, title: "Details", icon: FileText },
-    { id: 4, title: "Review", icon: Check }
+    { id: 1, title: getTranslation('invoice.customer', 'Customer'), icon: User },
+    { id: 2, title: getTranslation('invoice.items', 'Items'), icon: Package },
+    { id: 3, title: getTranslation('invoice.details', 'Details'), icon: FileText },
+    { id: 4, title: getTranslation('invoice.review', 'Review'), icon: Check }
   ];
 
   const toggleSection = (section: keyof typeof expandedSections) => {
@@ -531,6 +606,7 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
   if (!isOpen) return null;
 
   return (
+    <>
     <AnimatePresence>
       <>
         {/* Backdrop */}
@@ -554,10 +630,10 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
             stiffness: 300,
             mass: 0.8
           }}
-          className="fixed inset-0 z-50 bg-white flex flex-col rounded-t-3xl pt-safe"
+          className="fixed inset-0 z-50 bg-white dark:bg-black flex flex-col rounded-t-3xl pt-safe"
         >
       {/* Header */}
-      <div className="bg-white border-b border-gray-100 px-4 py-4 flex-shrink-0">
+      <div className="bg-white dark:bg-black border-b border-gray-100 dark:border-gray-700 px-4 py-4 flex-shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Button
@@ -566,9 +642,9 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
               onClick={onClose}
               className="rounded-full w-10 h-10 p-0"
             >
-              <X size={20} />
+              <X size={20} className="text-gray-900 dark:text-white" />
             </Button>
-            <h1 className="text-xl font-bold text-gray-900">New Invoice</h1>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white">{getTranslation('invoice.newInvoice', 'New Invoice')}</h1>
           </div>
           {/* Only show in header on final step - removed per user request */}
           <div className="w-10" />
@@ -580,16 +656,16 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
             <React.Fragment key={step.id}>
               <div className={`flex items-center gap-2 px-3 py-2 rounded-full text-sm font-medium ${
                 currentStep === step.id 
-                  ? 'bg-gray-900 text-white' 
+                  ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900' 
                   : currentStep > step.id
-                  ? 'bg-gray-100 text-gray-600'
-                  : 'bg-gray-50 text-gray-400'
+                  ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
+                  : 'bg-gray-50 dark:bg-gray-700 text-gray-400 dark:text-gray-500'
               }`}>
                 <step.icon size={16} />
                 <span className="hidden sm:block">{step.title}</span>
               </div>
               {index < steps.length - 1 && (
-                <ChevronRight className="text-gray-300" size={16} />
+                <ChevronRight className="text-gray-300 dark:text-gray-600" size={16} />
               )}
             </React.Fragment>
           ))}
@@ -600,10 +676,10 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
       <div className="flex-1 overflow-y-auto px-4 py-4 pb-6" style={{ WebkitOverflowScrolling: 'touch' }}>
         {/* Step 1: Customer Information */}
         {currentStep === 1 && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
+          <div className="space-y-6 pb-4">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-gray-900">Customer Details</h2>
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{getTranslation('invoice.customerDetails', 'Customer Details')}</h2>
                 <Button
                   variant="outline"
                   size="sm"
@@ -611,44 +687,44 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                   className="rounded-full gap-2"
                 >
                   <Users size={16} />
-                  Browse
+                  {getTranslation('invoice.browse', 'Browse')}
                 </Button>
               </div>
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Customer Name *
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.customerName', 'Customer Name')} *
                   </label>
                   <Input
                     value={invoice.to.name}
                     onChange={(e) => handleInputChange('to', 'name', e.target.value)}
-                    placeholder="Enter customer name"
+                    placeholder={getTranslation('invoice.enterCustomerName', 'Enter customer name')}
                     className="rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Email Address
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.emailAddress', 'Email Address')}
                   </label>
                   <Input
                     value={invoice.to.details}
                     onChange={(e) => handleInputChange('to', 'details', e.target.value)}
-                    placeholder="customer@example.com"
+                    placeholder={getTranslation('invoice.customerEmailPlaceholder', 'Enter customer email')}
                     type="email"
                     className="rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Phone Number
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.phoneNumber', 'Phone Number')}
                   </label>
                   <Input
                     value={invoice.customer_phone_number}
                     onChange={(e) => setInvoice(prev => ({ ...prev, customer_phone_number: e.target.value }))}
-                    placeholder="+1 (555) 123-4567"
+                    placeholder={getTranslation('invoice.phoneNumberPlaceholder', 'Enter phone number')}
                     type="tel"
                     className="rounded-xl"
                   />
@@ -656,55 +732,85 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Invoice Information</h2>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 mb-6">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{getTranslation('invoice.invoiceInformation', 'Invoice Information')}</h2>
               
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Invoice Date
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {getTranslation('invoice.invoiceDate', 'Invoice Date')}
                     </label>
-                    <Input
+                    <button
+                      type="button"
+                      onClick={() => invoiceDateInputRef.current?.showPicker?.() || invoiceDateInputRef.current?.click()}
+                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-left text-gray-900 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex items-center justify-between"
+                    >
+                      <span className="text-sm font-medium">
+                        {invoice.invoiceDate ? new Date(invoice.invoiceDate).toLocaleDateString('en-US', { 
+                          month: 'short', 
+                          day: 'numeric', 
+                          year: 'numeric' 
+                        }) : getTranslation('invoice.selectDate', 'Select Date')}
+                      </span>
+                      <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+                    </button>
+                    <input
+                      ref={invoiceDateInputRef}
                       type="date"
                       value={invoice.invoiceDate}
                       onChange={(e) => handleDateChange('invoiceDate', e.target.value)}
-                      className="rounded-xl"
+                      className="hidden"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Due Date
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {getTranslation('invoice.dueDate', 'Due Date')}
                     </label>
-                    <Input
+                    <button
+                      type="button"
+                      onClick={() => dueDateInputRef.current?.showPicker?.() || dueDateInputRef.current?.click()}
+                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl text-left text-gray-900 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors flex items-center justify-between"
+                    >
+                      <span className="text-sm font-medium">
+                        {invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString('en-US', { 
+                          month: 'short', 
+                          day: 'numeric', 
+                          year: 'numeric' 
+                        }) : getTranslation('invoice.selectDate', 'Select Date')}
+                      </span>
+                      <Calendar className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+                    </button>
+                    <input
+                      ref={dueDateInputRef}
                       type="date"
                       value={invoice.dueDate}
                       onChange={(e) => handleDateChange('dueDate', e.target.value)}
-                      className="rounded-xl"
+                      className="hidden"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Invoice Number
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {getTranslation('invoice.invoiceNumber', 'Invoice Number')}
                   </label>
                   <Input
                     value={invoice.invoiceNumber}
                     onChange={(e) => setInvoice(prev => ({ ...prev, invoiceNumber: e.target.value }))}
-                    className="rounded-xl"
+                    className="rounded-xl dark:bg-gray-700 dark:text-white dark:border-gray-600"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Currency
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {getTranslation('invoice.currency', 'Currency')}
                   </label>
                   <select
                     value={invoice.currency}
                     onChange={(e) => setInvoice(prev => ({ ...prev, currency: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 focus:border-blue-500"
                   >
                     {CURRENCY_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>
@@ -721,9 +827,9 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
         {/* Step 2: Items */}
         {currentStep === 2 && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-gray-900">Invoice Items</h2>
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{getTranslation('invoice.invoiceItems', 'Invoice Items')}</h2>
                 <Button
                   variant="outline"
                   size="sm"
@@ -731,15 +837,15 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                   className="rounded-full gap-2"
                 >
                   <Package size={16} />
-                  Add Product
+                  {getTranslation('invoice.addProduct', 'Add Product')}
                 </Button>
               </div>
 
               <div className="space-y-4">
                 {invoice.items.map((item, index) => (
-                  <div key={index} className="border border-gray-100 rounded-xl p-4">
+                  <div key={index} className="border border-gray-100 dark:border-gray-700 rounded-xl p-4 bg-white dark:bg-gray-800">
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-sm font-medium text-gray-700">Item {index + 1}</span>
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{getTranslation('invoice.item', 'Item')} {index + 1}</span>
                       {invoice.items.length > 1 && (
                         <Button
                           variant="ghost"
@@ -757,14 +863,14 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                         <Input
                           value={item.description}
                           onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                          placeholder="Item description"
+                          placeholder={getTranslation('invoice.itemDescription', 'Item Description')}
                           className="rounded-xl"
                         />
                       </div>
 
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <label className="block text-xs text-gray-500 mb-1">Qty</label>
+                          <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{getTranslation('invoice.qty', 'Qty')}</label>
                           <Input
                             type="number"
                             value={item.quantity}
@@ -774,7 +880,7 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                         </div>
 
                         <div>
-                          <label className="block text-xs text-gray-500 mb-1">Rate</label>
+                          <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{getTranslation('invoice.rate', 'Rate')}</label>
                           <Input
                             type="number"
                             value={item.rate}
@@ -785,8 +891,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                         </div>
 
                         <div>
-                          <label className="block text-xs text-gray-500 mb-1">Amount</label>
-                          <div className="bg-gray-50 rounded-xl px-3 py-2 text-sm font-medium">
+                          <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{getTranslation('invoice.amount', 'Amount')}</label>
+                          <div className="bg-gray-50 dark:bg-gray-700 rounded-xl px-3 py-2 text-sm font-medium text-gray-900 dark:text-white">
                             {CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{item.amount.toFixed(2)}
                           </div>
                         </div>
@@ -801,28 +907,28 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                   className="w-full rounded-xl gap-2"
                 >
                   <Plus size={16} />
-                  Add Item
+                  {getTranslation('invoice.addItem', 'Add Item')}
                 </Button>
               </div>
             </div>
 
             {/* Totals */}
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Totals</h3>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{getTranslation('invoice.totals', 'Totals')}</h3>
               
               <div className="space-y-3">
                 <div className="flex justify-between">
-                  <span className="text-gray-600">Subtotal</span>
-                  <span className="font-medium">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{subtotal.toFixed(2)}</span>
+                  <span className="text-gray-600 dark:text-gray-400">{getTranslation('invoice.subtotal', 'Subtotal')}</span>
+                  <span className="font-medium text-gray-900 dark:text-white">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{subtotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600">Tax</span>
-                  <span className="font-medium">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{taxTotal.toFixed(2)}</span>
+                  <span className="text-gray-600 dark:text-gray-400">{getTranslation('invoice.tax', 'Tax')}</span>
+                  <span className="font-medium text-gray-900 dark:text-white">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{taxTotal.toFixed(2)}</span>
                 </div>
-                <div className="border-t pt-3">
+                <div className="pt-3 mt-3">
                   <div className="flex justify-between">
-                    <span className="text-lg font-semibold">Total</span>
-                    <span className="text-lg font-bold text-blue-600">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{total.toFixed(2)}</span>
+                    <span className="text-lg font-semibold text-gray-900 dark:text-white">{getTranslation('invoice.total', 'Total')}</span>
+                    <span className="text-lg font-bold text-blue-600 dark:text-blue-400">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{total.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
@@ -833,43 +939,43 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
         {/* Step 3: Additional Details */}
         {currentStep === 3 && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Additional Information</h2>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{getTranslation('invoice.additionalInformation', 'Additional Information')}</h2>
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Invoice Title
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.invoiceTitle', 'Invoice Title')}
                   </label>
                   <Input
                     value={invoice.invoice_title}
                     onChange={(e) => setInvoice(prev => ({ ...prev, invoice_title: e.target.value }))}
-                    placeholder="Optional invoice title"
+                    placeholder={getTranslation('invoice.optionalInvoiceTitle', 'Optional invoice title')}
                     className="rounded-xl"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Description
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.description', 'Description')}
                   </label>
                   <Textarea
                     value={invoice.description}
                     onChange={(e) => setInvoice(prev => ({ ...prev, description: e.target.value }))}
-                    placeholder="Additional description or notes"
+                    placeholder={getTranslation('invoice.additionalDescriptionOrNotes', 'Additional description or notes')}
                     className="rounded-xl"
                     rows={3}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Terms & Conditions
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {getTranslation('invoice.termsAndConditions', 'Terms and Conditions')}
                   </label>
                   <Textarea
                     value={invoice.terms}
                     onChange={(e) => setInvoice(prev => ({ ...prev, terms: e.target.value }))}
-                    placeholder="Payment terms and conditions"
+                    placeholder={getTranslation('invoice.paymentTermsAndConditions', 'Payment terms and conditions')}
                     className="rounded-xl"
                     rows={3}
                   />
@@ -877,33 +983,33 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Payment Options</h2>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{getTranslation('invoice.paymentOptions', 'Payment Options')}</h2>
               
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-700">Send email to customer</span>
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{getTranslation('invoice.sendEmailToCustomer', 'Send Email to Customer')}</span>
                   <Button
                     variant={sendEmailToCustomer ? "default" : "outline"}
                     size="sm"
                     onClick={() => setSendEmailToCustomer(!sendEmailToCustomer)}
                     className="rounded-full"
                   >
-                    {sendEmailToCustomer ? "Yes" : "No"}
+                    {sendEmailToCustomer ? getTranslation('common.yes', 'Yes') : getTranslation('common.no', 'No')}
                   </Button>
                 </div>
 
                 {paymentMethods.length > 0 && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Payment Method
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      {getTranslation('invoice.paymentMethod', 'Payment Method')}
                     </label>
                     <select
                       value={invoice.payment_method}
                       onChange={(e) => setInvoice(prev => ({ ...prev, payment_method: e.target.value }))}
-                      className="w-full rounded-xl border border-gray-200 px-3 py-2"
+                      className="w-full rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white px-3 py-2"
                     >
-                      <option value="">Select payment method</option>
+                      <option value="">{getTranslation('invoice.selectPaymentMethod', 'Select Payment Method')}</option>
                       {paymentMethods.map((method) => (
                         <option key={method.name} value={method.name}>
                           {method.display_name}
@@ -920,33 +1026,33 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
         {/* Step 4: Review */}
         {currentStep === 4 && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-gray-100 p-4">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Invoice Summary</h2>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{getTranslation('invoice.invoiceSummary', 'Invoice Summary')}</h2>
               
               <div className="space-y-4">
                 <div>
-                  <h3 className="font-medium text-gray-900 mb-2">Customer</h3>
-                  <p className="text-gray-600">{invoice.to.name}</p>
-                  <p className="text-gray-600">{invoice.to.details}</p>
+                  <h3 className="font-medium text-gray-900 dark:text-white mb-2">{getTranslation('invoice.customer', 'Customer')}</h3>
+                  <p className="text-gray-600 dark:text-gray-400">{invoice.to.name}</p>
+                  <p className="text-gray-600 dark:text-gray-400">{invoice.to.details}</p>
                 </div>
 
                 <div>
-                  <h3 className="font-medium text-gray-900 mb-2">Items</h3>
+                  <h3 className="font-medium text-gray-900 dark:text-white mb-2">{getTranslation('invoice.items', 'Items')}</h3>
                   {invoice.items.map((item, index) => (
-                    <div key={index} className="flex justify-between py-2 border-b border-gray-100 last:border-0">
+                    <div key={index} className="flex justify-between py-2 last:pb-0">
                       <div>
-                        <p className="text-sm font-medium">{item.description}</p>
-                        <p className="text-xs text-gray-500">Qty: {item.quantity} × {CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{item.rate}</p>
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">{item.description}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{getTranslation('invoice.qty', 'Qty')}: {item.quantity} × {CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{item.rate}</p>
                       </div>
-                      <p className="text-sm font-medium">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{item.amount.toFixed(2)}</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{item.amount.toFixed(2)}</p>
                     </div>
                   ))}
                 </div>
 
-                <div className="border-t pt-4">
+                <div className="pt-4 mt-4">
                   <div className="flex justify-between text-lg font-bold">
-                    <span>Total</span>
-                    <span className="text-blue-600">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{total.toFixed(2)}</span>
+                    <span className="text-gray-900 dark:text-white">{getTranslation('invoice.total', 'Total')}</span>
+                    <span className="text-blue-600 dark:text-blue-400">{CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}{total.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
@@ -956,15 +1062,15 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
             <Button
               onClick={handleSubmit}
               disabled={isSubmitting}
-              className="w-full rounded-full py-6 text-base font-semibold bg-black hover:bg-gray-900"
+              className="w-full rounded-full py-6 text-base font-semibold bg-black dark:bg-white hover:bg-gray-900 dark:hover:bg-gray-100 text-white dark:text-gray-900"
             >
               {isSubmitting ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2 inline-block" />
-                  Creating Invoice...
+                  {getTranslation('invoice.creatingInvoice', 'Creating Invoice...')}
                 </>
               ) : (
-                'Create Invoice'
+                getTranslation('invoice.createInvoice', 'Create Invoice')
               )}
             </Button>
           </div>
@@ -972,7 +1078,7 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
       </div>
 
       {/* Navigation */}
-      <div className="bg-white border-t border-gray-100 px-4 py-4 flex-shrink-0">
+      <div className="bg-white dark:bg-black border-t border-gray-100 dark:border-gray-700 px-4 py-4 flex-shrink-0">
         <div className="flex justify-between">
           <Button
             variant="outline"
@@ -981,7 +1087,7 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
             className="rounded-full"
           >
             <ArrowLeft size={16} />
-            Back
+            {t('common.back')}
           </Button>
 
           {currentStep !== 4 && (
@@ -989,7 +1095,7 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
               onClick={() => setCurrentStep(Math.min(4, currentStep + 1))}
               className="rounded-full"
             >
-              Next
+              {t('common.next')}
               <ChevronRight size={16} />
             </Button>
           )}
@@ -998,8 +1104,8 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
 
       {/* Product Browser Modal */}
       {showProductBrowser && (
-        <div className="fixed inset-0 z-50 bg-white flex flex-col">
-          <div className="bg-white border-b border-gray-100 px-4 py-4 flex-shrink-0">
+        <div className="fixed inset-0 z-50 bg-white dark:bg-black flex flex-col">
+          <div className="bg-white dark:bg-black border-b border-gray-100 dark:border-gray-700 px-4 py-4 flex-shrink-0">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Button
@@ -1008,17 +1114,17 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
                   onClick={() => setShowProductBrowser(false)}
                   className="rounded-full w-10 h-10 p-0"
                 >
-                  <ArrowLeft size={20} />
+                  <ArrowLeft size={20} className="text-gray-900 dark:text-white" />
                 </Button>
-                <h1 className="text-xl font-bold text-gray-900">Select Product</h1>
+                <h1 className="text-xl font-bold text-gray-900 dark:text-white">{getTranslation('invoice.selectProduct', 'Select Product')}</h1>
               </div>
             </div>
 
             <div className="mt-4">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500" size={18} />
                 <Input
-                  placeholder="Search products..."
+                  placeholder={getTranslation('invoice.searchProducts', 'Search products...')}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10 rounded-xl"
@@ -1056,25 +1162,189 @@ export function MobileInvoiceForm({ isOpen, onClose, onSuccess }: InvoiceFormPro
         </div>
       )}
 
-      {/* Customer Browser Modal */}
-      <CustomerBrowser
-        isOpen={showCustomerBrowser}
-        onSelectCustomer={(customer) => {
-          setInvoice(prev => ({
-            ...prev,
-            to: {
-              name: customer.customer_name || '',
-              details: customer.email_address || customer.phone_number || ''
-            },
-            customer_phone_number: customer.phone_number || ''
-          }));
-          setShowCustomerBrowser(false);
-        }}
-        onClose={() => setShowCustomerBrowser(false)}
-        title="Select Customer"
-      />
+      {/* Customer Browser Modal - Modern Design like MobileCreateOrder */}
+      <AnimatePresence>
+        {showCustomerBrowser && (
+          <motion.div
+            className="fixed inset-0 bg-white dark:bg-black z-50"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{
+              type: 'spring',
+              damping: 25,
+              stiffness: 300,
+              mass: 0.8
+            }}
+          >
+            <div className="flex flex-col h-full">
+              <div className="flex items-center justify-between p-4 pt-safe border-b border-gray-200 dark:border-gray-700">
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white">{getTranslation('invoice.selectCustomer', 'Select Customer')}</h2>
+                <motion.button
+                  onClick={() => setShowCustomerBrowser(false)}
+                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"
+                  whileTap={{ scale: 0.95 }}
+                >
+                  <X className="w-6 h-6 text-gray-900 dark:text-white" />
+                </motion.button>
+              </div>
+
+              <div className="p-4">
+                <div className="relative">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
+                  <input
+                    type="text"
+                    value={customerSearchTerm}
+                    onChange={(e) => setCustomerSearchTerm(e.target.value)}
+                    placeholder={getTranslation('invoice.searchCustomers', 'Search customers...')}
+                    className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-800 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4">
+                {loadingCustomers ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 dark:border-white"></div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3">
+                    {customers
+                      .filter(customer => {
+                        if (!customerSearchTerm) return true;
+                        const searchLower = customerSearchTerm.toLowerCase();
+                        return (
+                          (customer.customer_name || '').toLowerCase().includes(searchLower) ||
+                          (customer.email_address || '').toLowerCase().includes(searchLower) ||
+                          (customer.phone_number || '').toLowerCase().includes(searchLower) ||
+                          (customer.account_number || '').toLowerCase().includes(searchLower)
+                        );
+                      })
+                      .map((customer) => (
+                        <motion.div
+                          key={customer.id}
+                          className="bg-white dark:bg-gray-800 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 p-4"
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => handleCustomerSelect(customer)}
+                        >
+                          <div className="flex items-start gap-3">
+                            {/* Customer Avatar */}
+                            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center flex-shrink-0">
+                              <span className="text-white font-semibold text-lg">
+                                {(customer.customer_name || 'C')[0].toUpperCase()}
+                              </span>
+                            </div>
+
+                            {/* Customer Info */}
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-2 mb-1">
+                                <h3 className="font-semibold text-gray-900 dark:text-white text-base truncate">
+                                  {customer.customer_name || getTranslation('invoice.unnamedCustomer', 'Unnamed Customer')}
+                                </h3>
+                                {customer.account_number && (
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 flex-shrink-0">
+                                    {customer.account_number}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="space-y-1.5 mb-3">
+                                {customer.email_address && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <Mail className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span className="truncate">{customer.email_address}</span>
+                                  </div>
+                                )}
+                                
+                                {customer.phone_number && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <Phone className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span>{customer.phone_number}</span>
+                                  </div>
+                                )}
+                                
+                                {customer.billing_address && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <MapPin className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span className="truncate">{customer.billing_address}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Financial Summary - Compact */}
+                              {(customer.total_purchases || customer.pending_amount || customer.due_amount || customer.paid_amount) && (
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {customer.total_purchases !== null && customer.total_purchases !== undefined && customer.total_purchases > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400">
+                                      {getTranslation('invoice.total', 'Total')}: {formatAmount ? formatAmount(customer.total_purchases) : `${CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}${(customer.total_purchases || 0).toFixed(2)}`}
+                                    </div>
+                                  )}
+                                  {customer.pending_amount !== null && customer.pending_amount !== undefined && customer.pending_amount > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400">
+                                      {getTranslation('invoice.pending', 'Pending')}: {formatAmount ? formatAmount(customer.pending_amount) : `${CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}${(customer.pending_amount || 0).toFixed(2)}`}
+                                    </div>
+                                  )}
+                                  {customer.due_amount !== null && customer.due_amount !== undefined && customer.due_amount > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400">
+                                      {getTranslation('invoice.due', 'Due')}: {formatAmount ? formatAmount(customer.due_amount) : `${CURRENCY_OPTIONS.find(c => c.value === invoice.currency)?.symbol || '$'}${(customer.due_amount || 0).toFixed(2)}`}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Select Indicator */}
+                            <div className="flex-shrink-0">
+                              <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+                    
+                    {customers.filter(customer => {
+                      if (!customerSearchTerm) return true;
+                      const searchLower = customerSearchTerm.toLowerCase();
+                      return (
+                        (customer.customer_name || '').toLowerCase().includes(searchLower) ||
+                        (customer.email_address || '').toLowerCase().includes(searchLower) ||
+                        (customer.phone_number || '').toLowerCase().includes(searchLower) ||
+                        (customer.account_number || '').toLowerCase().includes(searchLower)
+                      );
+                    }).length === 0 && (
+                      <div className="text-center py-12">
+                        <Users className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
+                        <p className="text-gray-500 dark:text-gray-400">
+                          {customerSearchTerm ? getTranslation('invoice.noCustomersFoundMatchingSearch', 'No customers found matching your search') : getTranslation('invoice.noCustomersFound', 'No customers found')}
+                        </p>
+                        {!customerSearchTerm && (
+                          <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+                            {getTranslation('invoice.addCustomersFirst', 'Add customers first')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
       </>
     </AnimatePresence>
+    
+    {/* Success Modal */}
+    <SuccessModal
+      isOpen={showSuccessModal}
+      title={getTranslation('invoice.invoiceCreatedSuccessfully', 'Invoice created successfully')}
+      description={successDataRef.current ? getTranslation('invoice.invoiceCreatedSuccessfullyWithNumber', `Invoice ${successDataRef.current.invoiceNumber} created successfully`, { invoiceNumber: successDataRef.current.invoiceNumber }) : getTranslation('invoice.invoiceCreatedSuccessfully', 'Invoice created successfully')}
+      onClose={() => {
+        setShowSuccessModal(false);
+        successDataRef.current = null;
+        onSuccess();
+      }}
+    />
+    </>
   );
 }

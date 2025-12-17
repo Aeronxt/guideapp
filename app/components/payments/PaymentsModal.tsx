@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { X, FileText, Link2, Lock, Search, ShoppingBag } from 'lucide-react';
+import { X, FileText, Link2, Lock, Search, ShoppingBag, Home } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { Dialog, DialogContent } from '@/app/components/ui/dialog';
 import { Button } from '@/app/components/ui/button';
 import { MobilePaymentLinkModal } from '@/app/components/payment-links/MobilePaymentLinkModal';
@@ -30,7 +31,12 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
   const router = useRouter();
   const { brand } = useAuth();
   const { t } = useLanguage();
+  const { theme, getThemeVideoPath } = useTheme();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -134,28 +140,47 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
 
   return (
     <>
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {isOpen && !isTransitioning && (
-          <motion.div
-            initial={{ x: 0 }}
-            animate={{ x: 0 }}
-            exit={{ x: '-100%' }}
-            transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="fixed inset-0 top-0 left-0 right-0 bottom-0 bg-gray-50 z-[9999] flex flex-col"
-            style={{ 
-              width: '100vw',
-              height: '100vh',
-              margin: 0,
-              padding: 0
-            }}
-          >
+          <>
+            {/* Backdrop with blur */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[9998]"
+              onClick={onClose}
+            />
+            
+            {/* Modal */}
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 20 }}
+              transition={{ 
+                type: 'spring',
+                damping: 35,
+                stiffness: 400,
+                mass: 0.8,
+                duration: 0.4
+              }}
+              className={`fixed inset-0 top-0 left-0 right-0 bottom-0 z-[9999] flex flex-col shadow-2xl ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50 dark:bg-black'}`}
+              style={{ 
+                width: '100vw',
+                height: '100vh',
+                margin: 0,
+                padding: 0,
+                transformOrigin: 'center center'
+              }}
+            >
         {/* Header - Added 47pt (11.75rem) top padding for notch */}
         <div className="bg-transparent px-4 py-4" style={{ paddingTop: 'calc(47px + env(safe-area-inset-top))' }}>
           <div className="flex items-center justify-between mb-4">
             <button onClick={onClose} className="p-2 -ml-2">
-              <X className="w-6 h-6 text-gray-900" />
+              <X className="w-6 h-6 text-gray-900 dark:text-white" />
             </button>
-            <h1 className="text-xl font-bold text-gray-900" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
               {t('modals.payments.title')}
             </h1>
             <div className="w-10"></div>
@@ -163,23 +188,37 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
 
           {/* Search Bar */}
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
             <input
               type="text"
               placeholder={t('modals.payments.searchCustomers')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 bg-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full pl-10 pr-4 py-3 bg-gray-100 dark:bg-gray-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
               style={{ fontFamily: 'Aeroik Pro, sans-serif' }}
             />
           </div>
         </div>
 
         {/* Payment Options */}
-        <div className="px-4 py-6">
+        <motion.div 
+          className="px-4 py-6"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15, duration: 0.3 }}
+        >
           <div className="grid grid-cols-4 gap-4 mb-6">
             {/* Invoice */}
-            <button 
+            <motion.button 
+              initial={{ opacity: 0, scale: 0.8, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ 
+                delay: 0.2,
+                type: 'spring',
+                damping: 20,
+                stiffness: 300
+              }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 setIsTransitioning(true);
                 onNestedModalOpen?.(true);
@@ -189,16 +228,25 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
               }}
               className="flex flex-col items-center"
             >
-              <div className="w-16 h-16 bg-gray-200 rounded-2xl flex items-center justify-center mb-2">
-                <FileText className="w-7 h-7 text-gray-900" />
+              <div className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-2 transition-colors hover:bg-gray-300 dark:hover:bg-gray-600">
+                <FileText className="w-7 h-7 text-gray-900 dark:text-white" />
               </div>
-              <span className="text-xs text-gray-900 font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+              <span className="text-xs text-gray-900 dark:text-white font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                 {t('modals.invoice.title')}
               </span>
-            </button>
+            </motion.button>
 
             {/* LinkPay */}
-            <button 
+            <motion.button 
+              initial={{ opacity: 0, scale: 0.8, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ 
+                delay: 0.25,
+                type: 'spring',
+                damping: 20,
+                stiffness: 300
+              }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 setIsTransitioning(true);
                 onNestedModalOpen?.(true);
@@ -208,16 +256,25 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
               }}
               className="flex flex-col items-center"
             >
-              <div className="w-16 h-16 bg-gray-200 rounded-2xl flex items-center justify-center mb-2">
-                <Link2 className="w-7 h-7 text-gray-900" />
+              <div className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-2 transition-colors hover:bg-gray-300 dark:hover:bg-gray-600">
+                <Link2 className="w-7 h-7 text-gray-900 dark:text-white" />
               </div>
-              <span className="text-xs text-gray-900 font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+              <span className="text-xs text-gray-900 dark:text-white font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                 {t('modals.paymentLink.title')}
               </span>
-            </button>
+            </motion.button>
 
             {/* Checkout */}
-            <button 
+            <motion.button 
+              initial={{ opacity: 0, scale: 0.8, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ 
+                delay: 0.3,
+                type: 'spring',
+                damping: 20,
+                stiffness: 300
+              }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 setIsTransitioning(true);
                 onNestedModalOpen?.(true);
@@ -227,60 +284,86 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
               }}
               className="flex flex-col items-center"
             >
-              <div className="w-16 h-16 bg-gray-200 rounded-2xl flex items-center justify-center mb-2">
-                <ShoppingBag className="w-7 h-7 text-gray-900" />
+              <div className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-2 transition-colors hover:bg-gray-300 dark:hover:bg-gray-600">
+                <ShoppingBag className="w-7 h-7 text-gray-900 dark:text-white" />
               </div>
-              <span className="text-xs text-gray-900 font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+              <span className="text-xs text-gray-900 dark:text-white font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                 {t('modals.checkoutLink.title')}
               </span>
-            </button>
+            </motion.button>
 
-            {/* Locked Option 2 */}
-            <button className="flex flex-col items-center opacity-50 cursor-not-allowed">
-              <div className="w-16 h-16 bg-gray-200 rounded-2xl flex items-center justify-center mb-2">
-                <Lock className="w-7 h-7 text-gray-500" />
+            {/* Booking Link */}
+            <motion.button 
+              initial={{ opacity: 0, scale: 0.8, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ 
+                delay: 0.35,
+                type: 'spring',
+                damping: 20,
+                stiffness: 300
+              }}
+              whileTap={{ scale: 0.92 }}
+              onClick={() => {
+                setIsTransitioning(true);
+                onNestedModalOpen?.(true);
+                setTimeout(() => {
+                  onClose();
+                  router.push('/my-listings?openBookingLink=1');
+                }, 50);
+              }}
+              className="flex flex-col items-center"
+            >
+              <div className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-2xl flex items-center justify-center mb-2 transition-colors hover:bg-gray-300 dark:hover:bg-gray-600">
+                <Home className="w-7 h-7 text-gray-900 dark:text-white" />
               </div>
-              <span className="text-xs text-gray-500 font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
-                Locked
+              <span className="text-xs text-gray-900 dark:text-white font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+                Booking Link
               </span>
-            </button>
+            </motion.button>
           </div>
 
-          {/* Second row of locked options */}
-          <div className="grid grid-cols-4 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <button key={i} className="flex flex-col items-center opacity-50 cursor-not-allowed">
-                <div className="w-16 h-16 bg-gray-200 rounded-2xl flex items-center justify-center mb-2">
-                  <Lock className="w-7 h-7 text-gray-500" />
-                </div>
-                <span className="text-xs text-gray-500 font-medium" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
-                  Locked
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
+        </motion.div>
 
         {/* Recipients List */}
-        <div className="flex-1 overflow-y-auto px-4">
+        <motion.div 
+          className="flex-1 overflow-y-auto px-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.3, duration: 0.3 }}
+        >
           {loading ? (
             <div className="flex justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 dark:border-white"></div>
             </div>
           ) : (
             <>
               {/* Saved Recipients Section */}
               {filteredCustomers.length > 0 && (
                 <div className="mb-6">
-                  <h2 className="text-sm font-semibold text-gray-900 mb-3" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+                  <motion.h2 
+                    className="text-sm font-semibold text-gray-900 dark:text-white mb-3" 
+                    style={{ fontFamily: 'Aeroik Pro, sans-serif' }}
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.4, duration: 0.3 }}
+                  >
                     {t('modals.payments.selectCustomer')} · {filteredCustomers.length}
-                  </h2>
+                  </motion.h2>
                   <div className="space-y-2">
-                    {filteredCustomers.map((customer) => (
-                      <button
+                    {filteredCustomers.map((customer, index) => (
+                      <motion.button
                         key={customer.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ 
+                          delay: 0.45 + (index * 0.05),
+                          type: 'spring',
+                          damping: 25,
+                          stiffness: 300
+                        }}
+                        whileTap={{ scale: 0.98 }}
                         onClick={() => handleCustomerSelect(customer)}
-                        className="w-full flex items-center gap-3 p-3 hover:bg-gray-100 rounded-xl transition-colors"
+                        className="w-full flex items-center gap-3 p-3 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-colors"
                       >
                         <div className={`w-12 h-12 rounded-full ${getRandomColor(customer.customer_name)} flex items-center justify-center flex-shrink-0`}>
                           <span className="text-white font-semibold text-sm">
@@ -288,55 +371,61 @@ export const PaymentsModal: React.FC<PaymentsModalProps> = ({ isOpen, onClose, o
                           </span>
                         </div>
                         <div className="flex-1 text-left min-w-0">
-                          <p className="font-semibold text-gray-900 text-sm truncate" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+                          <p className="font-semibold text-gray-900 dark:text-white text-sm truncate" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                             {customer.customer_name}
                           </p>
-                          <p className="text-xs text-gray-500 truncate" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 truncate" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                             {customer.email_address || customer.phone_number}
                           </p>
                         </div>
-                      </button>
+                      </motion.button>
                     ))}
                   </div>
                 </div>
               )}
 
               {filteredCustomers.length === 0 && !loading && (
-                <div className="text-center py-12">
-                  <p className="text-gray-500 text-sm" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+                <motion.div 
+                  className="text-center py-12"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.4, duration: 0.3 }}
+                >
+                  <p className="text-gray-500 dark:text-gray-400 text-sm" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                     {t('modals.payments.noCustomersFound')}
                   </p>
-                </div>
+                </motion.div>
               )}
             </>
           )}
-        </div>
+        </motion.div>
           </motion.div>
+          </>
         )}
       </AnimatePresence>
 
       {/* Action Selection Dialog */}
       {showActionDialog && selectedCustomer && (
         <Dialog open={showActionDialog} onOpenChange={setShowActionDialog}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-md bg-white dark:bg-gray-800">
             <div className="p-6">
-              <h3 className="text-lg font-bold text-gray-900 mb-2" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                 {t('modals.payments.sendInvoice')} {selectedCustomer.customer_name}
               </h3>
-              <p className="text-sm text-gray-600 mb-6" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-6" style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>
                 {t('modals.payments.whatWouldYouLikeToDo')}
               </p>
               <div className="space-y-3">
                 <Button
                   onClick={handleSendInvoice}
-                  className="w-full justify-start gap-3 h-14 bg-blue-50 hover:bg-blue-100 text-blue-900"
+                  className="w-full justify-start gap-3 h-14 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-900 dark:text-blue-300"
                 >
                   <FileText className="w-5 h-5" />
                   <span style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>{t('modals.payments.sendInvoice')}</span>
                 </Button>
                 <Button
                   onClick={handleSendPaymentLink}
-                  className="w-full justify-start gap-3 h-14 bg-purple-50 hover:bg-purple-100 text-purple-900"
+                  className="w-full justify-start gap-3 h-14 bg-purple-50 dark:bg-purple-900/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 text-purple-900 dark:text-purple-300"
                 >
                   <Link2 className="w-5 h-5" />
                   <span style={{ fontFamily: 'Aeroik Pro, sans-serif' }}>{t('modals.payments.sendPaymentLink')}</span>

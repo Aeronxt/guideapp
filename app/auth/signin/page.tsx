@@ -2,14 +2,14 @@
 
 import { useAuth } from "@/contexts/UnifiedAuthContext";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 
 const SignInPageDemo = () => {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, refreshUserData } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   
@@ -28,13 +28,40 @@ const SignInPageDemo = () => {
     }
   }, []);
 
+  // Profile loading timeout ref to prevent multiple timeouts
+  const profileTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hasTimedOutRef = useRef(false);
+
+  // Track if we've already redirected to prevent multiple redirects
+  const hasRedirectedRef = useRef(false);
+
   useEffect(() => {
+    // Only run redirect logic if we're actually on the signin page
+    // This prevents redirects when navigating between pages
+    if (typeof window === 'undefined') return;
+    const currentPath = window.location.pathname;
+    if (!currentPath.includes('/auth/signin')) {
+      return;
+    }
+
+    // Clear any existing timeout
+    if (profileTimeoutRef.current) {
+      clearTimeout(profileTimeoutRef.current);
+      profileTimeoutRef.current = null;
+    }
+
     // CRITICAL FIX: Only redirect after profile is fully loaded
     // Don't make redirect decisions when profile is still null/loading
-    if (user && !loading && profile !== null) {
+    // Also check if we've already redirected to prevent loops
+    if (user && !loading && profile !== null && !hasRedirectedRef.current) {
+      // Profile is loaded - clear timeout and reset flag
+      hasTimedOutRef.current = false;
+      
       // Profile is loaded, now we can safely check brand_id
       if (!profile?.brand_id) {
         console.log('✅ User authenticated but no brand - redirecting to external signup');
+        setIsSubmitting(false);
+        hasRedirectedRef.current = true; // Mark as redirected
         window.location.href = 'https://my.spensit.com/signup/app/view';
       } else {
         // Check if there's a stored redirect path from ProtectedRoute
@@ -49,13 +76,79 @@ const SignInPageDemo = () => {
           // Ignore storage errors
         }
         console.log('✅ User authenticated with brand - redirecting to', redirectPath);
-        router.push(redirectPath);
+        
+        // Mark as redirected BEFORE navigation to prevent re-triggering
+        hasRedirectedRef.current = true;
+        
+        // Reset submitting state before redirect
+        setIsSubmitting(false);
+        
+        // Ensure splash screen is hidden on iOS before navigation
+        const hideSplashAndNavigate = async () => {
+          try {
+            if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
+              const { SplashScreen } = await import('@capacitor/splash-screen');
+              await SplashScreen.hide().catch(() => {
+                // Ignore errors - splash might already be hidden
+              });
+            }
+          } catch (error) {
+            // Ignore errors
+          }
+          
+          // On iOS Capacitor, use window.location for more reliable navigation
+          if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
+            // Use window.location for iOS to ensure navigation works
+            window.location.href = redirectPath;
+          } else {
+            // Use router for web
+            router.push(redirectPath);
+          }
+        };
+        
+        hideSplashAndNavigate();
       }
-    } else if (user && !loading && profile === null) {
+    } else if (user && !loading && profile === null && !hasTimedOutRef.current) {
+      // Profile is still being fetched, set a single timeout
       console.log('⏳ User authenticated but profile still loading - waiting...');
-      // Profile is still being fetched, don't redirect yet
+      
+      profileTimeoutRef.current = setTimeout(async () => {
+        if (hasTimedOutRef.current) return; // Already handled
+        
+        hasTimedOutRef.current = true;
+        console.error('❌ Profile loading timeout - profile failed to load after 15 seconds');
+        
+        // Try to refresh user data one more time
+        toast({
+          title: "Connection Error",
+          description: "Profile loading is taking longer than expected. Retrying...",
+          variant: "destructive",
+        });
+        
+        // Attempt to manually refresh user data
+        try {
+          await refreshUserData();
+          // If refresh succeeds, the effect will run again and handle redirect
+          hasTimedOutRef.current = false; // Reset timeout flag if refresh succeeds
+        } catch (e) {
+          // If refresh fails, reload the page as last resort
+          setTimeout(() => {
+            if (typeof window !== 'undefined') {
+              window.location.reload();
+            }
+          }, 2000);
+        }
+      }, 15000); // Increased to 15 seconds to match improved fetch retry logic
     }
-  }, [user, loading, profile, router]);
+
+    // Cleanup function
+    return () => {
+      if (profileTimeoutRef.current) {
+        clearTimeout(profileTimeoutRef.current);
+        profileTimeoutRef.current = null;
+      }
+    };
+  }, [user, loading, profile, router, toast, refreshUserData]);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +187,13 @@ const SignInPageDemo = () => {
         });
         setIsSubmitting(false);
         setShowTimeoutError(false);
+      } else {
+        // Success - reset submitting state
+        // The redirect will happen via useEffect when profile loads
+        // But we reset isSubmitting to prevent stuck loading state
+        setTimeout(() => {
+          setIsSubmitting(false);
+        }, 1000);
       }
     } catch (error) {
       // Clear the timeout on any error
@@ -161,10 +261,15 @@ const SignInPageDemo = () => {
     setShowSignInForm(false);
   };
 
+  // Recovery mechanism for stuck loading states - removed to avoid conflicts with profile timeout
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
+          <p className="text-white text-sm">Loading...</p>
+        </div>
       </div>
     );
   }
@@ -209,6 +314,31 @@ const SignInPageDemo = () => {
               >
                 Sign Up
               </button>
+            </div>
+
+            {/* Terms and Privacy Policy */}
+            <div className="text-center mt-4 px-4">
+              <p className="text-xs text-gray-500 leading-relaxed">
+                By continuing, you are agreeing to the{' '}
+                <a
+                  href="https://spensit.com/termsandconditions"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-600 underline"
+                >
+                  Terms and Conditions
+                </a>
+                {' '}and{' '}
+                <a
+                  href="https://spensit.com/privacypolicy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-600 underline"
+                >
+                  Privacy Policy
+                </a>
+                {' '}of Spensit
+              </p>
             </div>
 
             {/* Forgot Password */}

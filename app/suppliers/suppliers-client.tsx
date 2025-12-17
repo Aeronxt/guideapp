@@ -24,6 +24,7 @@ import { Tables } from '@/integrations/supabase/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useCurrency } from '@/contexts/CurrencyContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { MobileSuppliersView } from '@/app/components/suppliers/MobileSuppliersView';
 import { MobileSupplierModal } from '@/app/components/suppliers/MobileSupplierModal';
 
@@ -54,6 +55,7 @@ const SuppliersClient = () => {
   const { profile } = useAuth();
   const { currency } = useCurrency();
   const { toast } = useToast();
+  const { theme, getThemeVideoPath } = useTheme();
   
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +63,10 @@ const SuppliersClient = () => {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [isMobile, setIsMobile] = useState(false);
+  
+  // Check if theme video is active on mobile
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = isMobile && videoPath && theme !== 'none';
   
   const [formData, setFormData] = useState({
     supplier_name: '',
@@ -363,7 +369,7 @@ const SuppliersClient = () => {
   // Desktop View
   return (
     <AdminLayout>
-      <div className="p-4 sm:p-6 lg:p-8 font-sans min-h-screen bg-gray-50">
+      <div className={`p-4 sm:p-6 lg:p-8 font-sans min-h-screen ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50'}`}>
         <div className="max-w-7xl mx-auto">
         
           {/* Header Section */}

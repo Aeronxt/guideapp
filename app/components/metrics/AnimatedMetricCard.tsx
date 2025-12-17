@@ -74,34 +74,34 @@ export const AnimatedMetricCard: React.FC<AnimatedMetricCardProps> = ({
   return (
     <div 
       className={cn(
-        "bg-white p-4 rounded-2xl shadow-sm flex-1 transition-all duration-500 transform",
+        "bg-white dark:bg-gray-800 p-4 rounded-2xl shadow-sm flex-1 transition-all duration-500 transform",
         isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
       )}
     >
       {loading ? (
         <div className="animate-pulse">
-          <div className="h-4 bg-gray-200 rounded w-3/4 mb-2"></div>
-          <div className="h-8 bg-gray-200 rounded w-1/2 mb-2"></div>
-          <div className="h-3 bg-gray-200 rounded w-2/3"></div>
+          <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-3/4 mb-2"></div>
+          <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-1/2 mb-2"></div>
+          <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
         </div>
       ) : (
         <>
           <div className="flex justify-between items-center mb-2">
-            <p className="text-sm text-gray-500">{title}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{title}</p>
             <div className={cn("flex items-center text-sm", getColorClasses())}>
               <Icon size={16} className="mr-1" />
               {change !== undefined && (
-                <span className={getTrendColor()}>
+                <span className={getTrendColor() + " dark:text-gray-300"}>
                   {change >= 0 ? '+' : ''}{change.toFixed(1)}%
                 </span>
               )}
             </div>
           </div>
-          <p className="text-3xl font-bold mt-2 transition-all duration-300">
+          <p className="text-3xl font-bold mt-2 transition-all duration-300 dark:text-white">
             {displayValue}
           </p>
           {subtitle && (
-            <p className="text-xs text-gray-400 mt-1">{subtitle}</p>
+            <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">{subtitle}</p>
           )}
         </>
       )}

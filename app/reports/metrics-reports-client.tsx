@@ -27,6 +27,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { calculateAllMetrics, MetricsData, MetricsFilters } from '@/lib/metrics-calculator';
 import { AnimatedMetricCard } from '@/app/components/metrics/AnimatedMetricCard';
 import { 
@@ -40,6 +41,7 @@ import {
 
 const MetricsReportsClient: React.FC = () => {
   const { profile } = useAuth();
+  const { t } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [dateRange, setDateRange] = useState('30');
   const [metrics, setMetrics] = useState<MetricsData | null>(null);
@@ -85,8 +87,8 @@ const MetricsReportsClient: React.FC = () => {
     } catch (error) {
       console.error('Error fetching metrics:', error);
       toast({
-        title: "Error",
-        description: "Failed to fetch metrics data",
+        title: t('common.error'),
+        description: t('reports.tryAgain'),
         variant: "destructive"
       });
     } finally {
@@ -100,8 +102,8 @@ const MetricsReportsClient: React.FC = () => {
         <div className="flex items-center justify-center min-h-[400px]">
           <div className="text-center">
             <AlertTriangle className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-            <h2 className="text-2xl font-semibold mb-2">No Brand Found</h2>
-            <p className="text-gray-600 mb-4">You need to set up a brand to view metrics.</p>
+            <h2 className="text-2xl font-semibold mb-2">{t('reports.noBrandFound')}</h2>
+            <p className="text-gray-600 mb-4">{t('reports.setupBrandForMetrics')}</p>
           </div>
         </div>
       </AdminLayout>
@@ -115,8 +117,8 @@ const MetricsReportsClient: React.FC = () => {
           {/* Header */}
           <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6">
             <div>
-              <h1 className="text-2xl font-bold text-gray-800">Performance Metrics</h1>
-              <p className="text-sm text-gray-500 mt-1">Comprehensive business analytics and KPIs</p>
+              <h1 className="text-2xl font-bold text-gray-800">{t('reports.performanceMetrics')}</h1>
+              <p className="text-sm text-gray-500 mt-1">{t('reports.comprehensiveBusinessAnalytics')}</p>
             </div>
             <div className="flex items-center space-x-2 mt-4 sm:mt-0">
               <Select value={dateRange} onValueChange={setDateRange}>
@@ -124,11 +126,11 @@ const MetricsReportsClient: React.FC = () => {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="7">Last 7 days</SelectItem>
-                  <SelectItem value="30">Last 30 days</SelectItem>
-                  <SelectItem value="90">Last 3 months</SelectItem>
-                  <SelectItem value="180">Last 6 months</SelectItem>
-                  <SelectItem value="365">Last year</SelectItem>
+                  <SelectItem value="7">{t('reports.last7Days')}</SelectItem>
+                  <SelectItem value="30">{t('reports.last30Days')}</SelectItem>
+                  <SelectItem value="90">{t('reports.last90Days')}</SelectItem>
+                  <SelectItem value="180">{t('reports.last90Days')}</SelectItem>
+                  <SelectItem value="365">{t('reports.lastYear')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -137,11 +139,11 @@ const MetricsReportsClient: React.FC = () => {
           {/* Tabs for Different Metric Categories */}
           <Tabs defaultValue="revenue" className="w-full">
             <TabsList className="grid w-full grid-cols-5 mb-6 bg-white p-1 rounded-full shadow-sm">
-              <TabsTrigger value="revenue" className="rounded-full text-sm">Revenue</TabsTrigger>
-              <TabsTrigger value="customers" className="rounded-full text-sm">Customers</TabsTrigger>
-              <TabsTrigger value="operations" className="rounded-full text-sm">Operations</TabsTrigger>
-              <TabsTrigger value="inventory" className="rounded-full text-sm">Inventory</TabsTrigger>
-              <TabsTrigger value="team" className="rounded-full text-sm">Team & Tax</TabsTrigger>
+              <TabsTrigger value="revenue" className="rounded-full text-sm">{t('reports.totalRevenue')}</TabsTrigger>
+              <TabsTrigger value="customers" className="rounded-full text-sm">{t('customers.title')}</TabsTrigger>
+              <TabsTrigger value="operations" className="rounded-full text-sm">{t('orders.title')}</TabsTrigger>
+              <TabsTrigger value="inventory" className="rounded-full text-sm">{t('products.title')}</TabsTrigger>
+              <TabsTrigger value="team" className="rounded-full text-sm">{t('team.title')}</TabsTrigger>
             </TabsList>
 
             {/* Revenue Metrics Tab */}
@@ -149,36 +151,36 @@ const MetricsReportsClient: React.FC = () => {
               {/* Revenue KPIs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <AnimatedMetricCard
-                  title="MRR (Monthly Recurring Revenue)"
+                  title={t('reports.mrr')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.mrr || 0)}`}
                   change={metrics?.mrrGrowth}
                   icon={DollarSign}
                   color="green"
-                  subtitle="Recurring subscription revenue"
+                  subtitle={t('reports.recurringSubscriptionRevenue')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="ARR (Annual Recurring Revenue)"
+                  title={t('reports.arr')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.arr || 0)}`}
                   icon={TrendingUp}
                   color="blue"
-                  subtitle="Annualized MRR"
+                  subtitle={t('reports.annualizedMRR')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="ARPU (Avg Revenue Per User)"
+                  title={t('reports.arpu')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.arpu || 0)}`}
                   icon={Target}
                   color="purple"
-                  subtitle="Unit economics"
+                  subtitle={t('reports.unitEconomics')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="LTV (Customer Lifetime Value)"
+                  title={t('reports.ltv')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.ltv || 0)}`}
                   icon={Users}
                   color="orange"
-                  subtitle="Expected customer value"
+                  subtitle={t('reports.expectedCustomerValue')}
                   loading={loading}
                 />
               </div>
@@ -186,8 +188,8 @@ const MetricsReportsClient: React.FC = () => {
               {/* MRR Trend Chart */}
               <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                 <div className="p-4 border-b">
-                  <h2 className="text-lg font-semibold text-gray-800">MRR Trend</h2>
-                  <p className="text-sm text-gray-500">Monthly recurring revenue over time</p>
+                  <h2 className="text-lg font-semibold text-gray-800">{t('reports.mrrTrend')}</h2>
+                  <p className="text-sm text-gray-500">{t('reports.monthlyRecurringRevenueOverTime')}</p>
                 </div>
                 <div className="p-6">
                   {loading ? (
@@ -208,8 +210,8 @@ const MetricsReportsClient: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                   <div className="p-4 border-b">
-                    <h2 className="text-lg font-semibold text-gray-800">New vs Churned MRR</h2>
-                    <p className="text-sm text-gray-500">Growth vs retention analysis</p>
+                    <h2 className="text-lg font-semibold text-gray-800">{t('reports.newVsChurnedMRR')}</h2>
+                    <p className="text-sm text-gray-500">{t('reports.growthVsRetentionAnalysis')}</p>
                   </div>
                   <div className="p-6">
                     {loading ? (
@@ -231,8 +233,8 @@ const MetricsReportsClient: React.FC = () => {
 
                 <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                   <div className="p-4 border-b">
-                    <h2 className="text-lg font-semibold text-gray-800">Revenue by Payment Method</h2>
-                    <p className="text-sm text-gray-500">Split by gateway</p>
+                    <h2 className="text-lg font-semibold text-gray-800">{t('reports.revenueByPaymentMethod')}</h2>
+                    <p className="text-sm text-gray-500">{t('reports.splitByGateway')}</p>
                   </div>
                   <div className="p-6">
                     {loading ? (
@@ -255,19 +257,19 @@ const MetricsReportsClient: React.FC = () => {
               {/* Gross vs Net Revenue */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <AnimatedMetricCard
-                  title="Gross Revenue"
+                  title={t('reports.grossRevenue')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.grossRevenue || 0)}`}
                   icon={DollarSign}
                   color="green"
-                  subtitle="Total billed amount"
+                  subtitle={t('reports.totalBilledAmount')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Net Revenue"
+                  title={t('reports.netRevenue')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.netRevenue || 0)}`}
                   icon={DollarSign}
                   color="blue"
-                  subtitle="After refunds & discounts"
+                  subtitle={t('reports.afterRefundsDiscounts')}
                   loading={loading}
                 />
               </div>
@@ -278,35 +280,35 @@ const MetricsReportsClient: React.FC = () => {
               {/* Customer KPIs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <AnimatedMetricCard
-                  title="MAU (Monthly Active Users)"
+                  title={t('reports.mau')}
                   value={metrics?.mau || 0}
                   icon={Users}
                   color="blue"
-                  subtitle="Last 30 days"
+                  subtitle={t('reports.last30Days')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="WAU (Weekly Active Users)"
+                  title={t('reports.wau')}
                   value={metrics?.wau || 0}
                   icon={Users}
                   color="purple"
-                  subtitle="Last 7 days"
+                  subtitle={t('reports.last7Days')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="DAU (Daily Active Users)"
+                  title={t('reports.dau')}
                   value={metrics?.dau || 0}
                   icon={Users}
                   color="orange"
-                  subtitle="Last 24 hours"
+                  subtitle={t('reports.last24Hours')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Customer Churn Rate"
+                  title={t('reports.customerChurnRate')}
                   value={`${(metrics?.customerChurnRate || 0).toFixed(1)}%`}
                   icon={TrendingDown}
                   color="red"
-                  subtitle="Lost customers"
+                  subtitle={t('reports.lostCustomers')}
                   loading={loading}
                 />
               </div>
@@ -314,8 +316,8 @@ const MetricsReportsClient: React.FC = () => {
               {/* Customer Trend */}
               <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                 <div className="p-4 border-b">
-                  <h2 className="text-lg font-semibold text-gray-800">Customer Growth Trend</h2>
-                  <p className="text-sm text-gray-500">Active customers over time</p>
+                  <h2 className="text-lg font-semibold text-gray-800">{t('reports.customerGrowthTrend')}</h2>
+                  <p className="text-sm text-gray-500">{t('reports.activeCustomersOverTime')}</p>
                 </div>
                 <div className="p-6">
                   {loading ? (
@@ -338,27 +340,27 @@ const MetricsReportsClient: React.FC = () => {
               {/* Payment Links & Invoices */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <AnimatedMetricCard
-                  title="Active Payment Links"
+                  title={t('reports.activePaymentLinks')}
                   value={metrics?.activePaymentLinks || 0}
                   icon={Link}
                   color="green"
-                  subtitle="Currently active"
+                  subtitle={t('reports.currentlyActive')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Payment Link Conversion"
+                  title={t('reports.paymentLinkConversion')}
                   value={`${(metrics?.paymentLinkConversionRate || 0).toFixed(1)}%`}
                   icon={Percent}
                   color="blue"
-                  subtitle="View to payment rate"
+                  subtitle={t('reports.viewToPaymentRate')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="DSO (Days Sales Outstanding)"
+                  title={t('reports.dso')}
                   value={`${(metrics?.dso || 0).toFixed(0)} days`}
                   icon={Clock}
                   color="orange"
-                  subtitle="Avg collection time"
+                  subtitle={t('reports.avgCollectionTime')}
                   loading={loading}
                 />
               </div>
@@ -369,65 +371,65 @@ const MetricsReportsClient: React.FC = () => {
               {/* Invoice Metrics */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <AnimatedMetricCard
-                  title="Invoices Created"
+                  title={t('reports.invoicesCreated')}
                   value={metrics?.invoicesCreated || 0}
                   icon={FileText}
                   color="blue"
-                  subtitle="In selected period"
+                  subtitle={t('reports.inSelectedPeriod')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Invoices Finalized"
+                  title={t('reports.invoicesFinalized')}
                   value={metrics?.invoicesFinalized || 0}
                   icon={CheckCircle}
                   color="green"
-                  subtitle="Completed invoices"
+                  subtitle={t('reports.completedInvoices')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Invoice Funnel Rate"
+                  title={t('reports.invoiceFunnelRate')}
                   value={`${(metrics?.invoiceFunnelRate || 0).toFixed(1)}%`}
                   icon={Percent}
                   color="purple"
-                  subtitle="Draft to paid rate"
+                  subtitle={t('reports.draftToPaidRate')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Avg Time to Payment"
+                  title={t('reports.avgTimeToPayment')}
                   value={`${(metrics?.avgTimeToPayment || 0).toFixed(0)} days`}
                   icon={Clock}
                   color="orange"
-                  subtitle="Invoice to payment"
+                  subtitle={t('reports.invoiceToPayment')}
                   loading={loading}
                 />
               </div>
 
               {/* Fulfillment Metrics */}
               <div className="bg-white rounded-2xl shadow-sm overflow-hidden p-6">
-                <h2 className="text-lg font-semibold text-gray-800 mb-4">Fulfillment & Delivery</h2>
+                <h2 className="text-lg font-semibold text-gray-800 mb-4">{t('reports.fulfillmentDelivery')}</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <AnimatedMetricCard
-                    title="Avg Fulfillment Time"
+                    title={t('reports.avgFulfillmentTime')}
                     value={`${(metrics?.avgFulfillmentTime || 0).toFixed(1)} days`}
                     icon={TruckIcon}
                     color="blue"
-                    subtitle="Order to ship"
+                    subtitle={t('reports.orderToShip')}
                     loading={loading}
                   />
                   <AnimatedMetricCard
-                    title="Delivery Success Rate"
+                    title={t('reports.deliverySuccessRate')}
                     value={`${(metrics?.deliverySuccessRate || 0).toFixed(1)}%`}
                     icon={CheckCircle}
                     color="green"
-                    subtitle="Completed deliveries"
+                    subtitle={t('reports.completedDeliveries')}
                     loading={loading}
                   />
                   <AnimatedMetricCard
-                    title="Return Rate"
+                    title={t('reports.returnRate')}
                     value={`${(metrics?.returnRate || 0).toFixed(1)}%`}
                     icon={TrendingDown}
                     color="red"
-                    subtitle="Returned orders"
+                    subtitle={t('reports.returnedOrders')}
                     loading={loading}
                   />
                 </div>
@@ -438,27 +440,27 @@ const MetricsReportsClient: React.FC = () => {
             <TabsContent value="inventory" className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <AnimatedMetricCard
-                  title="Stock Turnover Rate"
+                  title={t('reports.stockTurnoverRate')}
                   value={(metrics?.stockTurnoverRate || 0).toFixed(2)}
                   icon={Package}
                   color="blue"
-                  subtitle="Inventory efficiency"
+                  subtitle={t('reports.inventoryEfficiency')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Days of Inventory"
+                  title={t('reports.daysOfInventory')}
                   value={`${(metrics?.daysOfInventory || 0).toFixed(0)} days`}
                   icon={Calendar}
                   color="purple"
-                  subtitle="Stock will last"
+                  subtitle={t('reports.stockWillLast')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Out of Stock Incidents"
+                  title={t('reports.outOfStockIncidents')}
                   value={metrics?.outOfStockIncidents || 0}
                   icon={AlertTriangle}
                   color="red"
-                  subtitle="Products unavailable"
+                  subtitle={t('reports.productsUnavailable')}
                   loading={loading}
                 />
               </div>
@@ -468,19 +470,19 @@ const MetricsReportsClient: React.FC = () => {
             <TabsContent value="team" className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <AnimatedMetricCard
-                  title="Active Team Members"
+                  title={t('reports.totalTeamMembers')}
                   value={metrics?.activeTeamUsers || 0}
                   icon={Users}
                   color="blue"
-                  subtitle="Team users"
+                  subtitle={t('reports.teamUsers')}
                   loading={loading}
                 />
                 <AnimatedMetricCard
-                  title="Tax Collected"
+                  title={t('reports.taxCollected')}
                   value={`${getCurrencySymbol()}${formatAmount(metrics?.taxCollected || 0)}`}
                   icon={CreditCard}
                   color="green"
-                  subtitle="Period tax liabilities"
+                  subtitle={t('reports.periodTaxLiabilities')}
                   loading={loading}
                 />
               </div>

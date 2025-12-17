@@ -15,7 +15,10 @@
     "downlevelIteration": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./app/*", "./*"]
+      "@/*": ["./app/*", "./*"],
+      "next/navigation": ["./spa/shims/next-navigation.ts"],
+      "next/link": ["./spa/shims/next-link.tsx"],
+      "next/image": ["./spa/shims/next-image.tsx"]
     }
   },
   "include": ["app/**/*.ts", "app/**/*.tsx", "lib/**/*.ts", "hooks/**/*.ts", "contexts/**/*.ts", "integrations/**/*.ts", "spa/**/*.ts", "spa/**/*.tsx"],

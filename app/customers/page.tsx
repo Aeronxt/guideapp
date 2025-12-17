@@ -6,12 +6,12 @@ import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { CustomerModal } from '@/app/components/customers/CustomerModal';
 import { CustomerViewEditModal } from '@/app/components/customers/CustomerViewEditModal';
-import { Header } from '@/app/components/layout/Header';
 import { MobileNav } from '@/app/components/layout/MobileNav';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/app/components/ui/dropdown-menu';
 import { Button } from '@/app/components/ui/button';
 import { useCurrency } from '@/contexts/CurrencyContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { transformCustomerDataForExport, downloadCustomerExcel } from '@/lib/customer-export';
 import { toast } from 'sonner';
 
@@ -245,6 +245,11 @@ export default function CustomersPage() {
   const { user, brand } = useAuth();
   const isMobile = useIsMobile();
   const { getCurrencySymbol, formatAmount } = useCurrency();
+  const { theme, getThemeVideoPath } = useTheme();
+  
+  // Check if theme video is active on mobile
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = isMobile && videoPath && theme !== 'none';
   
   const handleSelectAll = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.checked) {
@@ -384,8 +389,7 @@ export default function CustomersPage() {
 }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Header />
+    <div className={`min-h-screen ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50'}`}>
       <MobileNav />
       <main className={`flex-1 overflow-auto pb-20 md:pb-0 ${isMobile ? 'pt-0' : 'pt-20'}`}>
         <div className="p-4 sm:p-6 lg:p-8 font-sans">

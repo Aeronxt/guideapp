@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/app/components/layout/AdminLayout';
 import { Button } from '@/app/components/ui/button';
@@ -11,9 +12,11 @@ import { Label } from '@/app/components/ui/label';
 import { Badge } from '@/app/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useBottomNav } from '@/contexts/BottomNavContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/integrations/supabase/client';
 import { useOnboarding } from '@/hooks/use-onboarding';
+import { Capacitor } from '@capacitor/core';
 import { 
   User, 
   Building2, 
@@ -31,7 +34,6 @@ import {
   CheckCircle2,
   Clock,
   X,
-  HelpCircle,
   FileText,
   Lightbulb,
   Bell,
@@ -59,7 +61,9 @@ function ProfilePageContent() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const isMobile = useIsMobile();
+  const { mode } = useTheme();
   const { updateStep, refresh: refreshOnboarding } = useOnboarding();
+  const { setHideBottomNav } = useBottomNav();
   
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,6 +83,23 @@ function ProfilePageContent() {
   const [editFormData, setEditFormData] = useState({
     full_name: '',
   });
+  const [showHeaderName, setShowHeaderName] = useState(false);
+  const profileSectionRef = useRef<HTMLDivElement>(null);
+
+  // Hide bottom nav on mobile when profile page loads
+  useEffect(() => {
+    if (isMobile) {
+      // Use a small delay to ensure this runs after BottomNavContext's pathname reset
+      const timer = setTimeout(() => {
+        setHideBottomNav(true);
+      }, 0);
+      return () => {
+        clearTimeout(timer);
+        // Restore bottom nav when leaving the page
+        setHideBottomNav(false);
+      };
+    }
+  }, [isMobile, setHideBottomNav]);
 
   useEffect(() => {
     if (profile && user) {
@@ -134,6 +155,33 @@ function ProfilePageContent() {
       fetchNotificationCount();
     }
   }, [isMobile, user?.id, showAccountDetails, showNotifications]);
+
+  // Scroll detection for header name visibility
+  useEffect(() => {
+    if (!isMobile || showAccountDetails || showNotifications) {
+      setShowHeaderName(false);
+      return;
+    }
+
+    const handleScroll = () => {
+      if (profileSectionRef.current) {
+        const rect = profileSectionRef.current.getBoundingClientRect();
+        // Show header name when profile section is scrolled past (when bottom is above viewport)
+        // Using a threshold to account for header height
+        setShowHeaderName(rect.bottom < 100);
+      }
+    };
+
+    // Add scroll listener with passive for better performance
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    
+    // Check initial position
+    handleScroll();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [isMobile, showAccountDetails, showNotifications]);
 
   const fetchNotifications = async () => {
     if (!user?.id) return;
@@ -275,6 +323,107 @@ function ProfilePageContent() {
       toast({
         title: "Error",
         description: "Failed to log out",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      // Use native dialog if on mobile, otherwise use browser confirm
+      let confirmed = false;
+      
+      if (Capacitor.isNativePlatform()) {
+        const { Dialog } = await import('@capacitor/dialog');
+        const result = await Dialog.confirm({
+          title: 'Delete Account',
+          message: 'Are you sure you want to delete your account? This action cannot be undone and all your data will be permanently deleted.',
+          okButtonTitle: 'Delete',
+          cancelButtonTitle: 'Cancel',
+        });
+        confirmed = result.value;
+      } else {
+        confirmed = window.confirm('Are you sure you want to delete your account? This action cannot be undone and all your data will be permanently deleted.');
+      }
+
+      if (!confirmed) {
+        return;
+      }
+
+      if (!user?.id) {
+        toast({
+          title: "Error",
+          description: "User not found",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      // Show loading state
+      toast({
+        title: "Deleting Account",
+        description: "Please wait while we delete your account...",
+      });
+
+      // Delete user-related data from various tables
+      const userId = user.id;
+
+      // Delete appearance settings
+      await supabase
+        .from('appearance')
+        .delete()
+        .eq('user_id', userId);
+
+      // Delete notifications
+      await supabase
+        .from('notifications')
+        .delete()
+        .eq('user_id', userId);
+
+      // Delete device tokens
+      await supabase
+        .from('device_tokens')
+        .delete()
+        .eq('user_id', userId);
+
+      // Delete spenspoints
+      await supabase
+        .from('spenspoints')
+        .delete()
+        .eq('user_id', userId);
+
+      // Delete profile
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .delete()
+        .eq('id', userId);
+
+      if (profileError) {
+        console.error('Error deleting profile:', profileError);
+        toast({
+          title: "Error",
+          description: "Failed to delete profile data",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      // Delete auth user - this requires admin access or a server function
+      // For now, we'll sign out and the user will need to contact support
+      // or we can create a server-side function to handle this
+      await signOut();
+
+      toast({
+        title: "Account Deletion Initiated",
+        description: "Your account data has been deleted. Please contact support if you need to delete your authentication account.",
+      });
+
+      router.push('/auth/signin');
+    } catch (error) {
+      console.error('Error deleting account:', error);
+      toast({
+        title: "Error",
+        description: "Failed to delete account. Please try again or contact support.",
         variant: "destructive",
       });
     }
@@ -574,25 +723,25 @@ function ProfilePageContent() {
           animate={{ x: 0 }}
           exit={{ x: '100%' }}
           transition={{ type: 'tween', duration: 0.3, ease: 'easeInOut' }}
-          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 font-sans pb-24"
+          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 dark:from-black dark:to-black font-sans pb-24"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-6 border-b bg-white">
+          <div className="flex items-center justify-between px-6 py-6 border-b bg-white dark:bg-gray-900 dark:border-gray-700">
             <button
               onClick={() => setShowLanguageSelection(false)}
-              className="w-8 h-8 flex items-center justify-center"
+              className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full"
             >
-              <ArrowLeft className="w-6 h-6 text-black" />
+              <ArrowLeft className="w-6 h-6 text-black dark:text-white" />
             </button>
-            <h1 className="text-lg font-bold text-black">{t('profile.language')}</h1>
+            <h1 className="text-lg font-bold text-black dark:text-white">{t('profile.language')}</h1>
             <div className="w-8"></div>
           </div>
 
           <div className="px-6 py-6 space-y-4">
             {/* Current Language Display */}
-            <div className="bg-white rounded-2xl shadow-sm p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">{t('profile.selectLanguage')}</h2>
-              <p className="text-sm text-gray-500 mb-6">{t('profile.chooseLanguage')}</p>
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{t('profile.selectLanguage')}</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">{t('profile.chooseLanguage')}</p>
               
               <div className="space-y-3">
                 {/* English Option */}
@@ -601,27 +750,27 @@ function ProfilePageContent() {
                   disabled={savingLanguage}
                   className={`w-full flex items-center justify-between p-4 rounded-2xl border-2 transition-all ${
                     profile?.language === 'english' 
-                      ? 'border-blue-500 bg-blue-50' 
-                      : 'border-gray-200 bg-white hover:bg-gray-50'
+                      ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-900/30' 
+                      : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700'
                   }`}
                 >
                   <div className="flex items-center space-x-4">
                     <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${
                       profile?.language === 'english' 
-                        ? 'border-blue-500 bg-blue-500' 
-                        : 'border-gray-300'
+                        ? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400' 
+                        : 'border-gray-300 dark:border-gray-600'
                     }`}>
                       {profile?.language === 'english' && (
                         <div className="w-2 h-2 bg-white rounded-full"></div>
                       )}
                     </div>
                     <div className="text-left">
-                      <p className="font-medium text-gray-900">English</p>
-                      <p className="text-sm text-gray-500">{t('profile.defaultLanguage')}</p>
+                      <p className="font-medium text-gray-900 dark:text-white">English</p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.defaultLanguage')}</p>
                     </div>
                   </div>
                   {savingLanguage && profile?.language === 'english' && (
-                    <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
+                    <Loader2 className="w-5 h-5 text-blue-500 dark:text-blue-400 animate-spin" />
                   )}
                 </button>
 
@@ -631,39 +780,38 @@ function ProfilePageContent() {
                   disabled={savingLanguage}
                   className={`w-full flex items-center justify-between p-4 rounded-2xl border-2 transition-all ${
                     profile?.language === 'bengali' 
-                      ? 'border-blue-500 bg-blue-50' 
-                      : 'border-gray-200 bg-white hover:bg-gray-50'
+                      ? 'border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-900/30' 
+                      : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700'
                   }`}
                 >
                   <div className="flex items-center space-x-4">
                     <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${
                       profile?.language === 'bengali' 
-                        ? 'border-blue-500 bg-blue-500' 
-                        : 'border-gray-300'
+                        ? 'border-blue-500 bg-blue-500 dark:border-blue-400 dark:bg-blue-400' 
+                        : 'border-gray-300 dark:border-gray-600'
                     }`}>
                       {profile?.language === 'bengali' && (
                         <div className="w-2 h-2 bg-white rounded-full"></div>
                       )}
                     </div>
                     <div className="text-left">
-                      <p className="font-medium text-gray-900">বাংলা (Bengali)</p>
-                      <p className="text-sm text-gray-500">{t('profile.bengaliLanguage')}</p>
+                      <p className="font-medium text-gray-900 dark:text-white">বাংলা (Bengali)</p>
+                      <p className="text-sm text-gray-500 dark:text-gray-400">{t('profile.bengaliLanguage')}</p>
                     </div>
                   </div>
                   {savingLanguage && profile?.language === 'bengali' && (
-                    <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
+                    <Loader2 className="w-5 h-5 text-blue-500 dark:text-blue-400 animate-spin" />
                   )}
                 </button>
               </div>
             </div>
 
             {/* Info Card */}
-            <div className="bg-blue-50 rounded-2xl p-6">
+            <div className="bg-blue-50 dark:bg-blue-900/30 rounded-2xl p-6">
               <div className="flex items-start space-x-3">
-                <Info className="w-5 h-5 text-blue-600 mt-0.5" />
                 <div>
-                  <h3 className="font-medium text-blue-900 mb-1">{t('profile.languageSettings')}</h3>
-                  <p className="text-sm text-blue-700">
+                  <h3 className="font-medium text-blue-900 dark:text-blue-300 mb-1">{t('profile.languageSettings')}</h3>
+                  <p className="text-sm text-blue-700 dark:text-blue-400">
                     {t('profile.languageDescription')}
                   </p>
                 </div>
@@ -682,28 +830,28 @@ function ProfilePageContent() {
           animate={{ x: 0 }}
           exit={{ x: '100%' }}
           transition={{ type: 'tween', duration: 0.3, ease: 'easeInOut' }}
-          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 font-sans pb-24"
+          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 dark:bg-black font-sans pb-24"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-6 border-b bg-white">
+          <div className="flex items-center justify-between px-6 py-6 bg-white dark:bg-black">
             <button
               onClick={() => {
                 setShowAccountDetails(false);
                 setIsEditing(false);
               }}
-              className="w-8 h-8 flex items-center justify-center"
+              className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-900 rounded-full"
             >
-              <ArrowLeft className="w-6 h-6 text-black" />
+              <ArrowLeft className="w-6 h-6 text-black dark:text-white" />
             </button>
-            <h1 className="text-lg font-bold text-black">Account Details</h1>
+            <h1 className="text-lg font-bold text-black dark:text-white">Account Details</h1>
             <div className="w-8"></div>
           </div>
 
           <div className="px-6 py-6 space-y-6">
             {/* Brand Logo Section */}
             {brand && (
-              <div key={`brand-logo-${brand.logo_url || 'no-logo'}`} className="bg-white rounded-2xl shadow-sm p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Brand Logo</h2>
+              <div key={`brand-logo-${brand.logo_url || 'no-logo'}`} className="bg-white dark:bg-black dark:border dark:border-gray-800 rounded-2xl shadow-sm dark:shadow-none p-6">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Brand Logo</h2>
                 <div className="flex flex-col items-center space-y-4">
                   <div className="relative group">
                     <div className="w-24 h-24 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-full flex items-center justify-center shadow-lg overflow-hidden">
@@ -711,7 +859,7 @@ function ProfilePageContent() {
                         <>
                           {logoLoading && (
                             <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500">
-                              <Loader2 className="w-6 h-6 text-white animate-spin" />
+                              <Loader2 className="w-6 h-6 text-white dark:text-gray-900 animate-spin" />
                             </div>
                           )}
                           <img 
@@ -751,12 +899,12 @@ function ProfilePageContent() {
                     {/* Edit icon on hover */}
                     <label
                       htmlFor="brand-logo-upload"
-                      className="absolute inset-0 flex items-center justify-center bg-black bg-opacity-50 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="absolute inset-0 flex items-center justify-center bg-black dark:bg-white/20 bg-opacity-50 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       {uploadingBrandLogo ? (
-                        <Loader2 className="w-6 h-6 text-white animate-spin" />
+                        <Loader2 className="w-6 h-6 text-white dark:text-gray-900 animate-spin" />
                       ) : (
-                        <Edit3 className="w-6 h-6 text-white" />
+                        <Edit3 className="w-6 h-6 text-white dark:text-gray-900" />
                       )}
                     </label>
                   </div>
@@ -765,7 +913,7 @@ function ProfilePageContent() {
                   {brand.logo_url && (
                     <button
                       onClick={handleBrandLogoRemove}
-                      className="text-red-600 text-sm font-medium hover:text-red-700"
+                      className="text-red-600 dark:text-red-400 text-sm font-medium hover:text-red-700 dark:hover:text-red-300"
                     >
                       Remove Logo
                     </button>
@@ -775,36 +923,36 @@ function ProfilePageContent() {
             )}
 
             {/* Personal Information */}
-            <div className="bg-white rounded-2xl shadow-sm p-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Personal Information</h2>
+            <div className="bg-white dark:bg-black dark:border dark:border-gray-800 rounded-2xl shadow-sm dark:shadow-none p-6">
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Personal Information</h2>
               <div className="space-y-4">
                 <div>
-                  <Label className="text-sm text-gray-500 mb-2 block">Full Name</Label>
+                  <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Full Name</Label>
                   {isEditing ? (
                     <Input
                       value={editFormData.full_name}
                       onChange={(e) => setEditFormData({ ...editFormData, full_name: e.target.value })}
                       placeholder="Enter your full name"
-                      className="rounded-full"
+                      className="rounded-full dark:bg-gray-900 dark:text-white dark:border-gray-700 dark:placeholder-gray-500"
                     />
                   ) : (
-                    <p className="text-base font-medium text-gray-900">{profile?.full_name || 'Not set'}</p>
+                    <p className="text-base font-medium text-gray-900 dark:text-white">{profile?.full_name || 'Not set'}</p>
                   )}
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-500 mb-2 block">Email</Label>
-                  <p className="text-base font-medium text-gray-600">{user?.email}</p>
-                  <p className="text-xs text-gray-400 mt-1">Email cannot be changed</p>
+                  <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Email</Label>
+                  <p className="text-base font-medium text-gray-600 dark:text-gray-300">{user?.email}</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Email cannot be changed</p>
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-500 mb-2 block">Role</Label>
-                  <Badge className="bg-purple-100 text-purple-700 border-purple-200 rounded-full">
+                  <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Role</Label>
+                  <Badge className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-700 rounded-full">
                     {profile?.role?.toUpperCase() || 'OWNER'}
                   </Badge>
                 </div>
                 <div>
-                  <Label className="text-sm text-gray-500 mb-2 block">Member Since</Label>
-                  <p className="text-base font-medium text-gray-900">
+                  <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Member Since</Label>
+                  <p className="text-base font-medium text-gray-900 dark:text-white">
                     {user?.created_at ? new Date(user.created_at).toLocaleDateString('en-US', { 
                       month: 'long', 
                       day: 'numeric', 
@@ -817,27 +965,27 @@ function ProfilePageContent() {
 
             {/* Brand Information */}
             {brand && (
-              <div className="bg-white rounded-2xl shadow-sm p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Brand Information</h2>
+              <div className="bg-white dark:bg-black dark:border dark:border-gray-800 rounded-2xl shadow-sm dark:shadow-none p-6">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Brand Information</h2>
                 <div className="space-y-4">
                   <div>
-                    <Label className="text-sm text-gray-500 mb-2 block">Brand Name</Label>
-                    <p className="text-base font-medium text-gray-900">{brand.name}</p>
+                    <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Brand Name</Label>
+                    <p className="text-base font-medium text-gray-900 dark:text-white">{brand.name}</p>
                   </div>
                   {brand.description && (
                     <div>
-                      <Label className="text-sm text-gray-500 mb-2 block">Description</Label>
-                      <p className="text-base text-gray-700">{brand.description}</p>
+                      <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Description</Label>
+                      <p className="text-base text-gray-700 dark:text-gray-300">{brand.description}</p>
                     </div>
                   )}
                   {brand.website_url && (
                     <div>
-                      <Label className="text-sm text-gray-500 mb-2 block">Website</Label>
+                      <Label className="text-sm text-gray-500 dark:text-gray-400 mb-2 block">Website</Label>
                       <a 
                         href={brand.website_url} 
                         target="_blank" 
                         rel="noopener noreferrer"
-                        className="text-base text-blue-600 hover:underline"
+                        className="text-base text-blue-600 dark:text-blue-400 hover:underline"
                       >
                         {brand.website_url}
                       </a>
@@ -853,11 +1001,11 @@ function ProfilePageContent() {
                 <button
                   onClick={handleEditSave}
                   disabled={saving}
-                  className="w-full bg-black text-white py-4 rounded-full font-medium hover:bg-gray-900 disabled:opacity-50 flex items-center justify-center"
+                  className="w-full bg-black dark:bg-white text-white dark:text-gray-900 py-4 rounded-full font-medium hover:bg-gray-900 dark:hover:bg-gray-100 disabled:opacity-50 flex items-center justify-center"
                 >
                   {saving ? (
                     <>
-                      <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                      <Loader2 className="w-5 h-5 mr-2 animate-spin text-white dark:text-gray-900" />
                       Saving...
                     </>
                   ) : (
@@ -870,7 +1018,7 @@ function ProfilePageContent() {
                     setEditFormData({ full_name: profile?.full_name || '' });
                   }}
                   disabled={saving}
-                  className="w-full border border-gray-300 text-black py-4 rounded-full font-medium hover:bg-gray-50"
+                  className="w-full border border-gray-300 dark:border-gray-700 text-black dark:text-white py-4 rounded-full font-medium hover:bg-gray-50 dark:hover:bg-gray-900 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -878,7 +1026,7 @@ function ProfilePageContent() {
             ) : (
               <button
                 onClick={() => setIsEditing(true)}
-                className="w-full bg-black text-white py-4 rounded-full font-medium hover:bg-gray-900"
+                className="w-full bg-black dark:bg-white text-white dark:text-gray-900 py-4 rounded-full font-medium hover:bg-gray-900 dark:hover:bg-gray-100"
               >
                 Edit Profile
               </button>
@@ -916,27 +1064,27 @@ function ProfilePageContent() {
           animate={{ x: 0 }}
           exit={{ x: '100%' }}
           transition={{ type: 'tween', duration: 0.3, ease: 'easeInOut' }}
-          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 font-sans pb-24"
+          className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 dark:from-black dark:to-black font-sans pb-24"
         >
         {/* Header */}
-          <div className="flex items-center justify-between px-6 py-6 border-b bg-white">
+          <div className="flex items-center justify-between px-6 py-6 border-b bg-white dark:bg-gray-900 dark:border-gray-700">
             <button
               onClick={() => setShowNotifications(false)}
-              className="w-8 h-8 flex items-center justify-center"
+              className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full"
             >
-              <ArrowLeft className="w-6 h-6 text-black" />
+              <ArrowLeft className="w-6 h-6 text-black dark:text-white" />
             </button>
-            <h1 className="text-lg font-bold text-black">Notifications</h1>
+            <h1 className="text-lg font-bold text-black dark:text-white">Notifications</h1>
             <div className="w-8"></div>
           </div>
 
           <div className="px-6 py-6 space-y-4">
             {loadingNotifications ? (
               <div className="flex items-center justify-center py-12">
-                <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
+                <Loader2 className="w-8 h-8 text-gray-400 dark:text-gray-500 animate-spin" />
               </div>
             ) : notifications.length > 0 ? (
-              <div className="bg-white rounded-2xl shadow-sm overflow-hidden divide-y divide-gray-100">
+              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm overflow-hidden divide-y divide-gray-100 dark:divide-gray-700">
                 {notifications.map((notification, index) => (
                   <motion.div
                     key={notification.id}
@@ -948,12 +1096,12 @@ function ProfilePageContent() {
                     <div className="flex items-start space-x-3">
                       <div className={`w-2 h-2 ${getPriorityColor(notification.priority)} rounded-full mt-2 flex-shrink-0`}></div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm text-gray-900 mb-2 break-words">{notification.notification_text}</p>
-                        <p className="text-xs text-gray-400">{getTimeAgo(notification.created_at)}</p>
+                        <p className="text-sm text-gray-900 dark:text-white mb-2 break-words">{notification.notification_text}</p>
+                        <p className="text-xs text-gray-400 dark:text-gray-500">{getTimeAgo(notification.created_at)}</p>
                       </div>
                       <button
                         onClick={() => deleteNotification(notification.id)}
-                        className="flex-shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-full transition-colors"
+                        className="flex-shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-full transition-colors"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -963,9 +1111,8 @@ function ProfilePageContent() {
               </div>
             ) : (
               <div className="text-center py-12">
-                <Bell className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">No notifications</h3>
-                <p className="text-gray-500">You're all caught up!</p>
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">No notifications</h3>
+                <p className="text-gray-500 dark:text-gray-400">You're all caught up!</p>
               </div>
             )}
           </div>
@@ -980,68 +1127,132 @@ function ProfilePageContent() {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 font-sans pb-24"
+        className="min-h-screen bg-gradient-to-br from-purple-50 to-gray-50 dark:from-black dark:to-black font-sans pb-24"
       >
         {/* Mobile Header */}
-        <div className="flex items-center justify-between px-6 py-6">
-          <button
-            onClick={() => router.back()}
-            className="w-8 h-8 flex items-center justify-center"
+        <div className="sticky top-0 z-10">
+          <div 
+            className="backdrop-blur-md bg-gradient-to-br from-purple-50/80 to-gray-50/80 dark:from-black/80 dark:to-black/80 flex items-center justify-between px-6 py-6"
+            style={{
+              maskImage: 'linear-gradient(to bottom, black calc(100% - 3rem), transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 3rem), transparent 100%)'
+            }}
           >
-            <X className="w-6 h-6 text-black" />
-          </button>
-            <h1 className="text-lg font-bold text-black">
-            {profile?.full_name || user?.email?.split('@')[0] || t('profile.title')}
-          </h1>
-          <div className="w-8"></div>
+            <button
+              onClick={() => router.back()}
+              className="w-8 h-8 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full"
+            >
+              <X className="w-6 h-6 text-black dark:text-white" />
+            </button>
+            <div className="flex-1 flex justify-center">
+              {showHeaderName && (
+                <motion.h1 
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  className="text-lg font-bold text-black dark:text-white"
+                >
+                  {profile?.full_name || user?.email?.split('@')[0] || t('profile.title')}
+                </motion.h1>
+              )}
+            </div>
+            <div className="w-8"></div>
+          </div>
+        </div>
+
+        {/* Profile Section */}
+        <div ref={profileSectionRef} className="px-6 pb-6">
+          <div className="flex flex-col items-center space-y-4">
+            {/* Brand Logo Circle */}
+            {brand && (
+              <div className="relative">
+                <div className="w-24 h-24 bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 rounded-full flex items-center justify-center shadow-lg overflow-hidden">
+                  {brand.logo_url ? (
+                    <>
+                      {logoLoading && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500">
+                          <Loader2 className="w-6 h-6 text-white animate-spin" />
+                        </div>
+                      )}
+                      <img 
+                        src={brand.logo_url} 
+                        alt="Brand Logo" 
+                        className={`w-full h-full object-cover rounded-full ${logoLoading ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200`}
+                        onLoad={() => {
+                          setLogoLoading(false);
+                        }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          setLogoLoading(false);
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <span className="text-white font-bold text-3xl">
+                      {brand.name?.charAt(0).toUpperCase() || 'B'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            
+            {/* User Name */}
+            <div className="text-center">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+                {profile?.full_name || user?.email?.split('@')[0] || 'User'}
+              </h2>
+            </div>
+            
+            {/* Brand Name */}
+            {brand && (
+              <div className="text-center">
+                <p className="text-base text-gray-600 dark:text-gray-400">
+                  {brand.name}
+                </p>
+              </div>
+            )}
+            
+            {/* Edit Profile Button */}
+            <button
+              onClick={() => setShowAccountDetails(true)}
+              className="px-8 py-3 bg-black dark:bg-white text-white dark:text-gray-900 rounded-full font-medium hover:bg-gray-900 dark:hover:bg-gray-100 transition-colors text-base"
+            >
+              Edit Profile
+            </button>
+          </div>
         </div>
 
         <div className="px-6 space-y-4">
-          {/* First Card - Account & Help */}
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          {/* First Card - Account */}
+          <div className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
             <div className="space-y-0">
               <button
-                onClick={() => window.location.href = 'https://spensit.com/contactus'}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
-              >
-                <div className="flex items-center space-x-4">
-                  <HelpCircle className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.helpSupport')}</span>
-                </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
-              </button>
-              
-              <button
                 onClick={() => setShowAccountDetails(true)}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <User className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.accountDetails')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.accountDetails')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/invoicing')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <FileText className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('navigation.invoicing')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('navigation.invoicing')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/reports')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Lightbulb className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.businessAnalytics')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.businessAnalytics')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
@@ -1057,11 +1268,10 @@ function ProfilePageContent() {
                     if (data) setNotifications(data);
                   }
                 }}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Bell className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.notifications')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.notifications')}</span>
                 </div>
                 <div className="flex items-center space-x-2">
                   {notifications.length > 0 && (
@@ -1069,148 +1279,131 @@ function ProfilePageContent() {
                       <span className="text-white text-xs font-bold">{notifications.length}</span>
                     </div>
                   )}
-                  <ChevronRight className="w-5 h-5 text-gray-400" />
+                  <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
                 </div>
               </button>
             </div>
           </div>
 
           {/* Second Card - Settings & Preferences */}
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <div className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
             <div className="space-y-0">
               <button
                 onClick={() => router.push('/settings')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Settings className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('navigation.settings')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('navigation.settings')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => window.open('https://my.spensit.com/manageaccount', '_system')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <User className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.manageAccount')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.manageAccount')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
-                onClick={() => router.push('/theme')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                onClick={() => router.push('/subscriptions')}
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Palette className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.appearance')}</span>
+                  <span className="text-black dark:text-white font-medium">Subscriptions</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
-              </button>
-              
-              <button
-                onClick={() => setShowLanguageSelection(true)}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
-              >
-                <div className="flex items-center space-x-4">
-                  <Languages className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.language')}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm text-gray-500 capitalize">
-                    {profile?.language === 'bengali' ? 'বাংলা' : 'English'}
-                  </span>
-                  <ChevronRight className="w-5 h-5 text-gray-400" />
-                </div>
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/team')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Users className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.teamManagement')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.teamManagement')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/features')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <TestTube className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.newFeatures')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.newFeatures')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
             </div>
           </div>
 
           {/* Third Card - Business */}
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <div className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
             <div className="space-y-0">
               <button
                 onClick={() => router.push('/items')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Package className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.manageProducts')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.manageProducts')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/orders')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <ShoppingCart className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.orderManagement')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.orderManagement')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={() => router.push('/reports')}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <TrendingUp className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.businessAnalytics')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.businessAnalytics')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
             </div>
           </div>
 
           {/* Fourth Card - About & Logout */}
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <div className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
             <div className="space-y-0">
               <button
                 onClick={() => window.location.href = 'https://spensit.com/aboutus'}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <Info className="w-5 h-5 text-black" />
-                  <span className="text-black font-medium">{t('profile.aboutUs')}</span>
+                  <span className="text-black dark:text-white font-medium">{t('profile.aboutUs')}</span>
                 </div>
-                <ChevronRight className="w-5 h-5 text-gray-400" />
+                <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               </button>
               
               <button
                 onClick={handleLogout}
-                className="w-full flex items-center justify-between p-4 hover:bg-gray-50"
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <div className="flex items-center space-x-4">
-                  <LogOut className="w-5 h-5 text-red-600" />
-                  <span className="text-red-600 font-medium">{t('profile.logOut')}</span>
+                  <span className="text-red-600 dark:text-red-400 font-medium">{t('profile.logOut')}</span>
+                </div>
+              </button>
+              
+              <button
+                onClick={handleDeleteAccount}
+                className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700"
+              >
+                <div className="flex items-center space-x-4">
+                  <span className="text-red-600 dark:text-red-400 font-medium">Delete Account</span>
                 </div>
               </button>
             </div>

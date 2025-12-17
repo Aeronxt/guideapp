@@ -11,6 +11,7 @@ import { useCurrency, CURRENCY_SYMBOLS, CURRENCY_OPTIONS } from '@/contexts/Curr
 import { toast } from 'sonner';
 import { NotificationHelpers } from '@/lib/services/notification-service';
 import { Capacitor } from '@capacitor/core';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 
 interface PaymentLinkModalProps {
   onClose: () => void;
@@ -78,6 +79,8 @@ export const PaymentLinkModal: React.FC<PaymentLinkModalProps> = ({ onClose, onS
     const [loadingPaymentMethods, setLoadingPaymentMethods] = useState(true);
     const [generatedLink, setGeneratedLink] = useState('');
     const [paymentLinkData, setPaymentLinkData] = useState<any>(null);
+    const [showSuccessModal, setShowSuccessModal] = useState(false);
+    const successDataRef = useRef<{ title: string } | null>(null);
     
     const [formData, setFormData] = useState<FormData>({
         title: '', linkName: '', description: '', items: [],
@@ -383,8 +386,6 @@ export const PaymentLinkModal: React.FC<PaymentLinkModalProps> = ({ onClose, onS
             setGeneratedLink(generatedUrl);
             setPaymentLinkData(paymentLink);
 
-            toast.success('Payment link created successfully!');
-
             // Send local notification
             if (Capacitor.isNativePlatform()) {
               await NotificationHelpers.sendNow(
@@ -393,7 +394,16 @@ export const PaymentLinkModal: React.FC<PaymentLinkModalProps> = ({ onClose, onS
               );
             }
 
-            setStep(6);
+            // Store success data in ref so it persists after modal closes
+            successDataRef.current = { title: formData.title };
+            
+            // Hide the modal first, then show success modal
+            setIsOpen(false);
+            
+            // Show success modal after a small delay to allow modal to close animation
+            setTimeout(() => {
+              setShowSuccessModal(true);
+            }, 300);
         } catch (error: any) {
             console.error('Error creating payment link:', error);
             toast.error(error.message || 'Failed to create payment link');
@@ -529,6 +539,19 @@ export const PaymentLinkModal: React.FC<PaymentLinkModalProps> = ({ onClose, onS
                     setShowCustomerBrowser(false);
                 }}
                 title="Select Customer for Payment Link"
+            />
+            
+            {/* Success Modal */}
+            <SuccessModal
+                isOpen={showSuccessModal}
+                title="Payment link created successfully"
+                description={successDataRef.current ? `Your payment link "${successDataRef.current.title}" is ready to share!` : 'Your payment link is ready to share!'}
+                onClose={() => {
+                    setShowSuccessModal(false);
+                    successDataRef.current = null;
+                    onClose();
+                    onSuccess();
+                }}
             />
         </AnimatePresence>
     );

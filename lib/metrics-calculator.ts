@@ -161,18 +161,52 @@ export async function calculateLTV(filters: MetricsFilters): Promise<number> {
 }
 
 /**
- * Calculate Gross and Net Revenue
+ * Calculate Gross and Net Revenue (includes orders and property bookings)
  */
 export async function calculateRevenue(filters: MetricsFilters): Promise<{ gross: number; net: number }> {
-  const { data: orders } = await supabase
-    .from('orders')
-    .select('amount, original_amount, discount_amount')
-    .eq('brand_id', filters.brandId)
-    .gte('created_at', filters.startDate.toISOString())
-    .lte('created_at', filters.endDate.toISOString());
+  const [ordersResponse, propertyBookingsResponse] = await Promise.all([
+    supabase
+      .from('orders')
+      .select('amount, original_amount, discount_amount')
+      .eq('brand_id', filters.brandId)
+      .gte('created_at', filters.startDate.toISOString())
+      .lte('created_at', filters.endDate.toISOString()),
+    supabase
+      .from('property_bookings')
+      .select('ratepaid, subtotal_nightly, payment_status, status, created_at')
+      .eq('brand_id', filters.brandId)
+      .gte('created_at', filters.startDate.toISOString())
+      .lte('created_at', filters.endDate.toISOString())
+  ]);
   
-  const grossRevenue = orders?.reduce((sum, order) => sum + Number(order.original_amount || order.amount || 0), 0) || 0;
-  const totalDiscounts = orders?.reduce((sum, order) => sum + Number(order.discount_amount || 0), 0) || 0;
+  const orders = ordersResponse.data || [];
+  const propertyBookings = propertyBookingsResponse.data || [];
+  
+  // Calculate revenue from orders
+  const ordersGrossRevenue = orders.reduce((sum, order) => sum + Number(order.original_amount || order.amount || 0), 0);
+  const totalDiscounts = orders.reduce((sum, order) => sum + Number(order.discount_amount || 0), 0);
+  
+  // Calculate revenue from property bookings
+  // Include: paid bookings, confirmed bookings, pending bookings (some people pay at property)
+  const propertyBookingsRevenue = propertyBookings
+    .filter(booking => {
+      const isPaid = booking.payment_status === 'paid';
+      const isConfirmed = booking.status === 'confirmed';
+      const isPending = booking.status === 'pending' || booking.status === 'requested';
+      const isActive = booking.status === 'checked_in' || booking.status === 'checked_out' || booking.status === 'completed';
+      const isPaymentPending = booking.payment_status === 'pending' || booking.payment_status === 'partial';
+      
+      return (isPaid && (isConfirmed || isActive)) || 
+             (isPaymentPending && (isConfirmed || isPending || isActive)) ||
+             (isConfirmed || isActive);
+    })
+    .reduce((sum, booking) => {
+      const bookingRevenue = Number(booking.ratepaid) || Number(booking.subtotal_nightly) || 0;
+      return sum + bookingRevenue;
+    }, 0);
+  
+  // Combine orders and property bookings revenue
+  const grossRevenue = ordersGrossRevenue + propertyBookingsRevenue; // Property bookings don't have discounts
   const netRevenue = grossRevenue - totalDiscounts;
   
   return { gross: grossRevenue, net: netRevenue };

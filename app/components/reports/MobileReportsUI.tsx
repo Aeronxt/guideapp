@@ -1,9 +1,11 @@
 'use client'
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useSpring, useTransform } from 'framer-motion';
 import { 
   ChevronDown,
+  ChevronRight,
   TrendingUp, 
   TrendingDown, 
   Package, 
@@ -19,8 +21,11 @@ import {
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useBottomNav } from '@/contexts/BottomNavContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { Capacitor } from '@capacitor/core';
 
 interface RealtimeMetrics {
   totalRevenue: number;
@@ -66,6 +71,7 @@ const swiftTransition = {
 export const MobileReportsUI: React.FC = () => {
   const { profile } = useAuth();
   const { t } = useLanguage();
+  const { setHideBottomNav } = useBottomNav();
   const [loading, setLoading] = useState(true);
   const [dateRange, setDateRange] = useState('30');
   const [metrics, setMetrics] = useState<RealtimeMetrics | null>(null);
@@ -74,6 +80,15 @@ export const MobileReportsUI: React.FC = () => {
   const [showTabFilter, setShowTabFilter] = useState(false);
   const { toast } = useToast();
   const { formatAmount } = useCurrency();
+  const { theme, mode, getThemeVideoPath } = useTheme();
+  const isAndroid = Capacitor.getPlatform() === 'android';
+  const headerOffsetStyle = isAndroid ? { paddingTop: '20%' } : {};
+  const [mounted, setMounted] = useState(false);
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
+  const isDarkMode = mode === 'dark';
 
   // VAT Manager state
   const [menuOpen, setMenuOpen] = useState(false);
@@ -82,6 +97,11 @@ export const MobileReportsUI: React.FC = () => {
   const [vatTotal, setVatTotal] = useState<number>(0);
   const [vatResetDate, setVatResetDate] = useState<string | null>(null);
   const [vatLoading, setVatLoading] = useState<boolean>(false);
+
+  // Ensure portal only renders on client
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Revolut-style spring animations
   const springConfig = {
@@ -129,14 +149,18 @@ export const MobileReportsUI: React.FC = () => {
         customersData,
         invoicesData,
         paymentLinksData,
-        teamData
+        teamData,
+        propertyBookingsData
       ] = await Promise.all([
         supabase.from('orders').select('*').eq('brand_id', profile.brand_id),
         supabase.from('clothes').select('*').eq('brand_id', profile.brand_id),
         supabase.from('clientcustomers').select('*').eq('brand_id', profile.brand_id),
         supabase.from('invoices').select('*').eq('brand_id', profile.brand_id),
         supabase.from('payment_links').select('*').eq('brand_id', profile.brand_id),
-        supabase.from('profiles').select('id').eq('brand_id', profile.brand_id)
+        supabase.from('profiles').select('id').eq('brand_id', profile.brand_id),
+        supabase.from('property_bookings')
+          .select('ratepaid, subtotal_nightly, payment_status, status, created_at, check_in_date, check_out_date')
+          .eq('brand_id', profile.brand_id)
       ]);
       
       const orders = ordersData.data || [];
@@ -145,10 +169,18 @@ export const MobileReportsUI: React.FC = () => {
       const invoices = invoicesData.data || [];
       const paymentLinks = paymentLinksData.data || [];
       const team = teamData.data || [];
+      const propertyBookings = propertyBookingsData.data || [];
       
       const filteredOrders = orders.filter(order => {
         const orderDate = new Date(order.created_at!);
         return orderDate >= startDate && orderDate <= endDate;
+      });
+      
+      // Filter property bookings by date range (using created_at)
+      const filteredPropertyBookings = propertyBookings.filter(booking => {
+        if (!booking.created_at) return false;
+        const bookingDate = new Date(booking.created_at);
+        return bookingDate >= startDate && bookingDate <= endDate;
       });
       
       const previousStartDate = new Date(startDate);
@@ -158,12 +190,64 @@ export const MobileReportsUI: React.FC = () => {
         return orderDate >= previousStartDate && orderDate < startDate;
       });
       
-      const totalRevenue = filteredOrders.reduce((sum, order) => sum + Number(order.amount || 0), 0);
-      const grossRevenue = filteredOrders.reduce((sum, order) => sum + Number(order.original_amount || order.amount || 0), 0);
-      const totalDiscounts = filteredOrders.reduce((sum, order) => sum + Number(order.discount_amount || 0), 0);
+      // Filter previous period property bookings
+      const previousPropertyBookings = propertyBookings.filter(booking => {
+        if (!booking.created_at) return false;
+        const bookingDate = new Date(booking.created_at);
+        return bookingDate >= previousStartDate && bookingDate < startDate;
+      });
+      
+      // Calculate revenue from orders
+      const ordersRevenue = filteredOrders.reduce((sum, order) => sum + Number(order.amount || 0), 0);
+      const ordersGrossRevenue = filteredOrders.reduce((sum, order) => sum + Number(order.original_amount || order.amount || 0), 0);
+      const ordersTotalDiscounts = filteredOrders.reduce((sum, order) => sum + Number(order.discount_amount || 0), 0);
+      
+      // Calculate revenue from property bookings
+      // Include: paid bookings, confirmed bookings, pending bookings (some people pay at property)
+      const propertyBookingsRevenue = filteredPropertyBookings
+        .filter(booking => {
+          const isPaid = booking.payment_status === 'paid';
+          const isConfirmed = booking.status === 'confirmed';
+          const isPending = booking.status === 'pending' || booking.status === 'requested';
+          const isActive = booking.status === 'checked_in' || booking.status === 'checked_out' || booking.status === 'completed';
+          const isPaymentPending = booking.payment_status === 'pending' || booking.payment_status === 'partial';
+          
+          // Include if: paid, or confirmed/pending/active with payment pending (pay at property)
+          return (isPaid && (isConfirmed || isActive)) || 
+                 (isPaymentPending && (isConfirmed || isPending || isActive)) ||
+                 (isConfirmed || isActive);
+        })
+        .reduce((sum, booking) => {
+          // Use ratepaid if available, otherwise fall back to subtotal_nightly
+          const bookingRevenue = Number(booking.ratepaid) || Number(booking.subtotal_nightly) || 0;
+          return sum + bookingRevenue;
+        }, 0);
+      
+      // Combine orders and property bookings revenue
+      const totalRevenue = ordersRevenue + propertyBookingsRevenue;
+      const grossRevenue = ordersGrossRevenue + propertyBookingsRevenue; // Property bookings don't have discounts
+      const totalDiscounts = ordersTotalDiscounts;
       const netRevenue = grossRevenue - totalDiscounts;
       
-      const previousRevenue = previousOrders.reduce((sum, order) => sum + Number(order.amount || 0), 0);
+      // Calculate previous period revenue (orders + property bookings)
+      const previousOrdersRevenue = previousOrders.reduce((sum, order) => sum + Number(order.amount || 0), 0);
+      const previousPropertyBookingsRevenue = previousPropertyBookings
+        .filter(booking => {
+          const isPaid = booking.payment_status === 'paid';
+          const isConfirmed = booking.status === 'confirmed';
+          const isPending = booking.status === 'pending' || booking.status === 'requested';
+          const isActive = booking.status === 'checked_in' || booking.status === 'checked_out' || booking.status === 'completed';
+          const isPaymentPending = booking.payment_status === 'pending' || booking.payment_status === 'partial';
+          
+          return (isPaid && (isConfirmed || isActive)) || 
+                 (isPaymentPending && (isConfirmed || isPending || isActive)) ||
+                 (isConfirmed || isActive);
+        })
+        .reduce((sum, booking) => {
+          const bookingRevenue = Number(booking.ratepaid) || Number(booking.subtotal_nightly) || 0;
+          return sum + bookingRevenue;
+        }, 0);
+      const previousRevenue = previousOrdersRevenue + previousPropertyBookingsRevenue;
       const revenueGrowth = previousRevenue > 0 ? ((totalRevenue - previousRevenue) / previousRevenue) * 100 : 0;
       
       const totalOrders = filteredOrders.length;
@@ -245,10 +329,37 @@ export const MobileReportsUI: React.FC = () => {
         date.setDate(date.getDate() - i);
         const dateStr = date.toISOString().split('T')[0];
         
-        const dayRevenue = orders.filter(order => {
+        // Calculate orders revenue for the day
+        const dayOrdersRevenue = orders.filter(order => {
           const orderDate = new Date(order.created_at!).toISOString().split('T')[0];
           return orderDate === dateStr;
         }).reduce((sum, order) => sum + Number(order.amount || 0), 0);
+        
+        // Calculate property bookings revenue for the day
+        const dayPropertyBookingsRevenue = propertyBookings
+          .filter(booking => {
+            if (!booking.created_at) return false;
+            const bookingDate = new Date(booking.created_at).toISOString().split('T')[0];
+            return bookingDate === dateStr;
+          })
+          .filter(booking => {
+            const isPaid = booking.payment_status === 'paid';
+            const isConfirmed = booking.status === 'confirmed';
+            const isPending = booking.status === 'pending' || booking.status === 'requested';
+            const isActive = booking.status === 'checked_in' || booking.status === 'checked_out' || booking.status === 'completed';
+            const isPaymentPending = booking.payment_status === 'pending' || booking.payment_status === 'partial';
+            
+            return (isPaid && (isConfirmed || isActive)) || 
+                   (isPaymentPending && (isConfirmed || isPending || isActive)) ||
+                   (isConfirmed || isActive);
+          })
+          .reduce((sum, booking) => {
+            const bookingRevenue = Number(booking.ratepaid) || Number(booking.subtotal_nightly) || 0;
+            return sum + bookingRevenue;
+          }, 0);
+        
+        // Combine orders and property bookings revenue for the day
+        const dayRevenue = dayOrdersRevenue + dayPropertyBookingsRevenue;
         
         revenueTrend.push({ date: dateStr, value: dayRevenue });
       }
@@ -346,14 +457,27 @@ export const MobileReportsUI: React.FC = () => {
     } catch (error) {
       console.error('Error calculating metrics:', error);
       toast({
-        title: "Error",
-        description: "Failed to calculate metrics",
+        title: t('common.error'),
+        description: t('reports.tryAgain'),
         variant: "destructive"
       });
     } finally {
       setLoading(false);
     }
   }, [profile?.brand_id, dateRange, toast, formatAmount]);
+
+  // Hide bottom nav when modals are open
+  useEffect(() => {
+    if (showDateFilter || showTabFilter || showVatManager) {
+      setHideBottomNav(true);
+    } else {
+      setHideBottomNav(false);
+    }
+    
+    return () => {
+      setHideBottomNav(false);
+    };
+  }, [showDateFilter, showTabFilter, showVatManager, setHideBottomNav]);
 
   useEffect(() => {
     if (profile?.brand_id) {
@@ -365,7 +489,6 @@ export const MobileReportsUI: React.FC = () => {
     { value: '7', label: t('reports.last7Days') },
     { value: '30', label: t('reports.last30Days') },
     { value: '90', label: t('reports.last90Days') },
-    { value: '180', label: t('reports.last90Days') },
     { value: '365', label: t('reports.lastYear') }
   ];
 
@@ -450,7 +573,7 @@ export const MobileReportsUI: React.FC = () => {
             {getDateLabels().map((label, i) => (
               <motion.span 
                 key={i} 
-                className="text-xs text-gray-400" 
+                className="text-xs text-gray-400 dark:text-gray-500" 
                 style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                 initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -505,10 +628,9 @@ export const MobileReportsUI: React.FC = () => {
             return (
               <motion.div
                 key={i}
-                className="flex-1 rounded-t-lg transition-all max-w-[10px]"
+                className={`flex-1 rounded-t-lg transition-all max-w-[10px] ${isActive ? 'bg-black dark:bg-white' : 'bg-gray-200 dark:bg-gray-700'}`}
                 style={{
                   height: `${height}%`,
-                  backgroundColor: isActive ? '#000' : '#E5E7EB',
                 }}
                 initial={{ scaleY: 0, opacity: 0 }}
                 animate={{ scaleY: 1, opacity: 1 }}
@@ -531,7 +653,7 @@ export const MobileReportsUI: React.FC = () => {
             {getBarDateLabels().map((label, i) => (
               <motion.span 
                 key={i} 
-                className="text-xs text-gray-400" 
+                className="text-xs text-gray-400 dark:text-gray-500" 
                 style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                 initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -561,15 +683,15 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'revenue',
-            title: 'Revenue',
-            subtitle: 'Total revenue generated',
+            title: t('reports.totalRevenue'),
+            subtitle: t('reports.totalRevenueGenerated'),
             value: formatAmount(metrics?.totalRevenue || 0),
             change: metrics?.revenueGrowth,
             chart: <MiniLineChart data={metrics?.revenueTrend || []} color="#10B981" showDates={true} />
           },
           {
             id: 'orders',
-            title: 'Orders',
+            title: t('reports.totalOrders'),
             subtitle: formatAmount(metrics?.totalRevenue || 0),
             value: `${metrics?.totalOrders || 0}`,
             change: metrics?.ordersGrowth,
@@ -577,15 +699,15 @@ export const MobileReportsUI: React.FC = () => {
           },
           {
             id: 'customers',
-            title: 'Customers',
-            subtitle: 'Total registered',
+            title: t('reports.totalCustomers'),
+            subtitle: t('reports.totalRegistered'),
             value: `${metrics?.totalCustomers || 0}`,
             chart: <MiniLineChart data={metrics?.revenueTrend || []} color="#3B82F6" showDates={true} />
           },
           {
             id: 'vat-collected',
-            title: 'VAT Collected',
-            subtitle: 'Total VAT from orders',
+            title: t('reports.vatCollected'),
+            subtitle: t('reports.totalVatCollected'),
             value: formatAmount(metrics?.vatCollected || 0),
             change: metrics?.vatCollectedGrowth,
           }
@@ -595,23 +717,23 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'total-orders',
-            title: 'Total Orders',
-            subtitle: `${metrics?.totalOrders || 0} orders`,
+            title: t('reports.totalOrders'),
+            subtitle: `${metrics?.totalOrders || 0} ${t('orders.title')}`,
             value: formatAmount(metrics?.totalRevenue || 0),
             change: metrics?.ordersGrowth,
             chart: <MiniBarChart data={(metrics?.revenueTrend || []).map(d => d.value)} showDates={true} dateData={metrics?.revenueTrend} />
           },
           {
             id: 'pending',
-            title: 'Pending',
-            subtitle: 'Awaiting processing',
+            title: t('reports.pendingOrders'),
+            subtitle: t('reports.awaitingProcessing'),
             value: `${metrics?.pendingOrders || 0}`,
             icon: <Clock className="w-6 h-6 text-orange-500" />
           },
           {
             id: 'completed',
-            title: 'Completed',
-            subtitle: 'Successfully delivered',
+            title: t('reports.completedOrders'),
+            subtitle: t('reports.successfullyDelivered'),
             value: `${metrics?.completedOrders || 0}`,
             icon: <CheckCircle className="w-6 h-6 text-green-500" />
           }
@@ -621,22 +743,22 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'total-products',
-            title: 'Total Products',
-            subtitle: 'In inventory',
+            title: t('reports.totalProducts'),
+            subtitle: t('reports.inInventory'),
             value: `${metrics?.totalProducts || 0}`,
             icon: <Package className="w-6 h-6 text-blue-500" />
           },
           {
             id: 'in-stock',
-            title: 'In Stock',
-            subtitle: 'Available products',
+            title: t('reports.inStock'),
+            subtitle: t('reports.productsAvailable'),
             value: `${metrics?.inStockProducts || 0}`,
             icon: <CheckCircle className="w-6 h-6 text-green-500" />
           },
           {
             id: 'low-stock',
-            title: 'Low Stock',
-            subtitle: 'Needs reorder',
+            title: t('reports.lowStock'),
+            subtitle: t('reports.needsReorder'),
             value: `${metrics?.lowStockProducts || 0}`,
             icon: <AlertTriangle className="w-6 h-6 text-orange-500" />
           }
@@ -646,22 +768,22 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'total-customers',
-            title: 'Total Customers',
-            subtitle: `${metrics?.totalCustomers || 0} customers`,
+            title: t('reports.totalCustomers'),
+            subtitle: `${metrics?.totalCustomers || 0} ${t('customers.title')}`,
             value: formatAmount(metrics?.totalPaid || 0),
             chart: <MiniLineChart data={metrics?.revenueTrend || []} color="#8B5CF6" showDates={true} />
           },
           {
             id: 'paid',
-            title: 'Paid',
-            subtitle: 'Total paid amount',
+            title: t('reports.totalPaid'),
+            subtitle: t('reports.totalPaidAmount'),
             value: formatAmount(metrics?.totalPaid || 0),
             icon: <CheckCircle className="w-6 h-6 text-green-500" />
           },
           {
             id: 'due',
-            title: 'Due',
-            subtitle: 'Outstanding balance',
+            title: t('reports.totalDue'),
+            subtitle: t('reports.outstandingBalance'),
             value: formatAmount(metrics?.totalDue || 0),
             icon: <Clock className="w-6 h-6 text-orange-500" />
           }
@@ -671,22 +793,22 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'total-invoices',
-            title: 'Total Invoices',
-            subtitle: `${metrics?.totalInvoices || 0} invoices`,
+            title: t('reports.totalInvoices'),
+            subtitle: `${metrics?.totalInvoices || 0} ${t('invoicing.invoices')}`,
             value: formatAmount(metrics?.invoiceRevenue || 0),
             chart: <MiniBarChart data={(metrics?.revenueTrend || []).map(d => d.value)} showDates={true} dateData={metrics?.revenueTrend} />
           },
           {
             id: 'paid-invoices',
-            title: 'Paid',
-            subtitle: 'Completed invoices',
+            title: t('reports.totalPaid'),
+            subtitle: t('reports.completedInvoices'),
             value: `${metrics?.paidInvoices || 0}`,
             icon: <CheckCircle className="w-6 h-6 text-green-500" />
           },
           {
             id: 'pending-invoices',
-            title: 'Pending',
-            subtitle: 'Awaiting payment',
+            title: t('reports.pendingInvoices'),
+            subtitle: t('reports.awaitingPayment'),
             value: `${metrics?.pendingInvoices || 0}`,
             icon: <Clock className="w-6 h-6 text-orange-500" />
           }
@@ -696,22 +818,22 @@ export const MobileReportsUI: React.FC = () => {
         return [
           {
             id: 'team-members',
-            title: 'Team Members',
-            subtitle: 'Active members',
+            title: t('reports.totalTeamMembers'),
+            subtitle: t('reports.activeMembers'),
             value: `${metrics?.totalTeamMembers || 0}`,
             icon: <Users className="w-6 h-6 text-blue-500" />
           },
           {
             id: 'payment-links',
-            title: 'Payment Links',
-            subtitle: 'Active links',
+            title: t('reports.activePaymentLinks'),
+            subtitle: t('reports.currentlyActive'),
             value: `${metrics?.activePaymentLinks || 0}`,
             icon: <LinkIcon className="w-6 h-6 text-purple-500" />
           },
           {
             id: 'link-revenue',
-            title: 'Link Revenue',
-            subtitle: 'From payment links',
+            title: t('reports.paymentLinkRevenue'),
+            subtitle: t('reports.fromPaymentLinks'),
             value: formatAmount(metrics?.totalPaymentLinkRevenue || 0),
             icon: <FileText className="w-6 h-6 text-green-500" />
           }
@@ -788,7 +910,7 @@ export const MobileReportsUI: React.FC = () => {
       setVatOrders(rows);
     } catch (e) {
       console.error(e);
-      toast({ title: 'Error', description: 'Failed to load VAT data', variant: 'destructive' });
+      toast({ title: t('common.error'), description: t('reports.tryAgain'), variant: 'destructive' });
     } finally {
       setVatLoading(false);
     }
@@ -806,64 +928,46 @@ export const MobileReportsUI: React.FC = () => {
       setVatResetDate(now);
       // Refresh list after setting reset date
       await openVatManager();
-      toast({ title: 'Success', description: 'VAT reset date set to now.' });
+      toast({ title: t('common.success'), description: t('reports.tryAgain') });
     } catch (e) {
       console.error(e);
-      toast({ title: 'Error', description: 'Failed to set VAT reset date', variant: 'destructive' });
+      toast({ title: t('common.error'), description: t('reports.tryAgain'), variant: 'destructive' });
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      <div className={`min-h-screen flex items-center justify-center ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}`}>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 dark:border-blue-400"></div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-20" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+    <div className={`min-h-screen pb-20 ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}`} style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
       {/* Header */}
       <motion.div 
-        className="bg-gray-50"
+        className={hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={swiftTransition}
       >
-        <div className="px-4 pt-6 pb-4">
+        <div className="px-6 pt-1 pb-6" style={headerOffsetStyle}>
           {/* Header Row with title and menu */}
-          <div className="flex items-center justify-between mb-4">
-            <h1 className="text-xl font-semibold text-gray-900">{t('reports.title') || 'Reports'}</h1>
+          <div className="flex items-center justify-between">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('reports.title') || 'Reports'}</h1>
             <div className="relative">
               <button
                 onClick={() => setMenuOpen((v) => !v)}
                 className="p-2 active:scale-95 transition"
                 aria-label="More options"
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <circle cx="5" cy="12" r="2" fill="#111"/>
-                  <circle cx="12" cy="12" r="2" fill="#111"/>
-                  <circle cx="19" cy="12" r="2" fill="#111"/>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="text-gray-900 dark:text-white">
+                  <circle cx="5" cy="12" r="2" fill="currentColor"/>
+                  <circle cx="12" cy="12" r="2" fill="currentColor"/>
+                  <circle cx="19" cy="12" r="2" fill="currentColor"/>
                 </svg>
               </button>
-              <AnimatePresence>
-                {menuOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={swiftTransition}
-                    className="absolute right-0 mt-2 w-44 bg-white border border-gray-200 rounded-2xl shadow-lg overflow-hidden z-30"
-                  >
-                    <button
-                      onClick={openVatManager}
-                      className="w-full text-left px-4 py-3 text-sm hover:bg-gray-50"
-                    >
-                      Manage VAT
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
           </div>
           
@@ -883,67 +987,24 @@ export const MobileReportsUI: React.FC = () => {
                 whileHover={{ scale: 1.02 }}
                 transition={springConfig}
               >
-                <span className="text-sm font-medium text-gray-900" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+                <span className="text-sm font-medium text-gray-900 dark:text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
                   {tabs.find(t => t.id === activeTab)?.label}
                 </span>
                 <motion.div
                   animate={{ rotate: showTabFilter ? 180 : 0 }}
                   transition={swiftTransition}
                 >
-                  <ChevronDown className="w-4 h-4 text-gray-600" />
+                  <ChevronDown className="w-4 h-4 text-gray-600 dark:text-gray-400" />
                 </motion.div>
               </motion.button>
 
-              <AnimatePresence>
-                {showTabFilter && (
-                  <>
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      className="fixed inset-0 bg-black/20 z-40"
-                      onClick={() => setShowTabFilter(false)}
-                    />
-                    <motion.div
-                      initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                      transition={swiftTransition}
-                      className="absolute top-full mt-2 left-0 w-48 bg-white rounded-xl shadow-lg z-50 overflow-hidden"
-                    >
-                      {tabs.map((tab, index) => (
-                        <motion.button
-                          key={tab.id}
-                          onClick={() => {
-                            setActiveTab(tab.id);
-                            setShowTabFilter(false);
-                          }}
-                          className={`w-full text-left px-4 py-3 text-sm transition-colors ${
-                            activeTab === tab.id
-                              ? 'bg-gray-100 text-gray-900 font-medium'
-                              : 'text-gray-600 hover:bg-gray-50'
-                          }`}
-                          style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ ...swiftTransition, delay: index * 0.05 }}
-                          whileHover={{ backgroundColor: 'rgba(249, 250, 251, 0.8)' }}
-                          whileTap={{ scale: 0.98 }}
-                        >
-                          {tab.label}
-                        </motion.button>
-                      ))}
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
             </div>
 
             {/* Date Filter */}
             <div className="relative">
               <motion.button
                 onClick={() => setShowDateFilter(!showDateFilter)}
-                className="text-sm font-medium text-blue-600"
+                className="text-sm font-medium text-blue-600 dark:text-blue-400"
                 style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                 whileTap={{ scale: 0.95 }}
                 whileHover={{ scale: 1.05 }}
@@ -952,43 +1013,6 @@ export const MobileReportsUI: React.FC = () => {
                 {selectedDateLabel}
               </motion.button>
 
-              <AnimatePresence>
-                {showDateFilter && (
-                  <>
-                    <motion.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      className="fixed inset-0 bg-black/20 z-40"
-                      onClick={() => setShowDateFilter(false)}
-                    />
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      className="absolute top-full mt-2 right-0 w-40 bg-white rounded-xl shadow-lg z-50 overflow-hidden"
-                    >
-                      {dateRangeOptions.map((option) => (
-                        <button
-                          key={option.value}
-                          onClick={() => {
-                            setDateRange(option.value);
-                            setShowDateFilter(false);
-                          }}
-                          className={`w-full text-left px-4 py-3 text-sm transition-colors ${
-                            dateRange === option.value
-                              ? 'bg-gray-100 text-gray-900 font-medium'
-                              : 'text-gray-600 hover:bg-gray-50'
-                          }`}
-                          style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
             </div>
           </motion.div>
         </div>
@@ -1012,7 +1036,7 @@ export const MobileReportsUI: React.FC = () => {
                 transition={{ ...swiftTransition, delay: 0.4 + index * 0.1 }}
               >
                 <motion.div 
-                  className="bg-white rounded-3xl p-6 shadow-sm"
+                  className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-3xl p-6 border-0"
                   whileHover={{ scale: 1.02, y: -2 }}
                   transition={springConfig}
                 >
@@ -1025,7 +1049,7 @@ export const MobileReportsUI: React.FC = () => {
                   >
                     <div className="flex-1">
                       <motion.p 
-                        className="text-sm text-gray-500 mb-1" 
+                        className="text-sm text-gray-500 dark:text-gray-400 mb-1" 
                         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
@@ -1034,7 +1058,7 @@ export const MobileReportsUI: React.FC = () => {
                         {card.title}
                       </motion.p>
                       <motion.h2 
-                        className="text-3xl font-bold text-gray-900" 
+                        className="text-3xl font-bold text-gray-900 dark:text-white" 
                         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                         initial={{ opacity: 0, scale: 0.9 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -1043,7 +1067,7 @@ export const MobileReportsUI: React.FC = () => {
                         {card.value}
                       </motion.h2>
                       <motion.p 
-                        className="text-xs text-gray-400 mt-1" 
+                        className="text-xs text-gray-400 dark:text-gray-500 mt-1" 
                         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                         initial={{ opacity: 0, x: -10 }}
                         animate={{ opacity: 1, x: 0 }}
@@ -1054,7 +1078,7 @@ export const MobileReportsUI: React.FC = () => {
                     </div>
                     {card.icon && (
                       <motion.div 
-                        className="p-3 bg-gray-50 rounded-xl flex-shrink-0"
+                        className="p-3 bg-gray-100 dark:bg-gray-700 rounded-xl flex-shrink-0"
                         initial={{ opacity: 0, scale: 0 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ ...swiftTransition, delay: 0.9 + index * 0.1 }}
@@ -1108,18 +1132,18 @@ export const MobileReportsUI: React.FC = () => {
         transition={{ ...swiftTransition, delay: 0.6 }}
       >
         <motion.h2 
-          className="text-xl font-bold text-gray-900 mb-4" 
+          className="text-xl font-bold text-gray-900 dark:text-white mb-4" 
           style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ ...swiftTransition, delay: 0.7 }}
         >
-          Overview
+          {t('reports.overview')}
         </motion.h2>
 
         {/* Revenue Trend */}
         <motion.div 
-          className="bg-white rounded-3xl p-6 shadow-sm mb-4"
+          className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-3xl p-6 border-0 mb-4"
           initial={{ opacity: 0, y: 20, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ ...swiftTransition, delay: 0.8 }}
@@ -1131,10 +1155,10 @@ export const MobileReportsUI: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             transition={{ ...swiftTransition, delay: 0.9 }}
           >
-            <p className="text-sm text-gray-500 mb-1" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-              Revenue trend
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-1" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+              {t('reports.revenueTrend')}
             </p>
-            <h3 className="text-2xl font-bold text-gray-900" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+            <h3 className="text-2xl font-bold text-gray-900 dark:text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
               {formatAmount(metrics?.totalRevenue || 0)}
             </h3>
           </motion.div>
@@ -1148,23 +1172,23 @@ export const MobileReportsUI: React.FC = () => {
         {/* Additional Metrics Cards */}
         <div className="grid grid-cols-2 gap-4">
           <motion.div 
-            className="bg-white rounded-2xl p-4 shadow-sm"
+            className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl p-4 border-0"
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ ...swiftTransition, delay: 1.0 }}
             whileHover={{ scale: 1.02, y: -2 }}
           >
             <motion.p 
-              className="text-xs text-gray-500 mb-2" 
+              className="text-xs text-gray-500 dark:text-gray-400 mb-2" 
               style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
               initial={{ opacity: 0, x: -10 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ ...swiftTransition, delay: 1.1 }}
             >
-              Net Revenue
+              {t('reports.netRevenue')}
             </motion.p>
             <motion.h4 
-              className="text-xl font-bold text-gray-900" 
+              className="text-xl font-bold text-gray-900 dark:text-white" 
               style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1182,11 +1206,11 @@ export const MobileReportsUI: React.FC = () => {
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ ...swiftTransition, delay: 1.3 }}
               >
-                {metrics.revenueGrowth >= 0 ? '● Positive' : '● Negative'}
+                {metrics.revenueGrowth >= 0 ? `● ${t('reports.positive')}` : `● ${t('reports.negative')}`}
               </motion.div>
             )}
             {metrics?.revenueGrowth !== undefined && metrics.revenueGrowth >= 0 && (
-              <div className="mt-3 h-2 bg-gray-100 rounded-full overflow-hidden">
+              <div className="mt-3 h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
                 <motion.div 
                   className="h-full bg-green-500 rounded-full"
                   initial={{ width: 0 }}
@@ -1198,23 +1222,23 @@ export const MobileReportsUI: React.FC = () => {
           </motion.div>
 
           <motion.div 
-            className="bg-white rounded-2xl p-4 shadow-sm"
+            className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl p-4 border-0"
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ ...swiftTransition, delay: 1.1 }}
             whileHover={{ scale: 1.02, y: -2 }}
           >
             <motion.p 
-              className="text-xs text-gray-500 mb-2" 
+              className="text-xs text-gray-500 dark:text-gray-400 mb-2" 
               style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
               initial={{ opacity: 0, x: -10 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ ...swiftTransition, delay: 1.2 }}
             >
-              Gross Revenue
+              {t('reports.grossRevenue')}
             </motion.p>
             <motion.h4 
-              className="text-xl font-bold text-gray-900" 
+              className="text-xl font-bold text-gray-900 dark:text-white" 
               style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1234,6 +1258,184 @@ export const MobileReportsUI: React.FC = () => {
           </motion.div>
         </div>
       </motion.div>
+
+      {/* Menu Modal - Slides up from bottom like Dashboard Menu */}
+      {mounted && typeof window !== 'undefined' ? createPortal(
+        <AnimatePresence mode="wait">
+          {menuOpen && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => setMenuOpen(false)}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+              {/* Drag Handle */}
+              <motion.div 
+                className="flex justify-center pt-3 pb-4"
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1, duration: 0.3 }}
+              >
+                <motion.div
+                  className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                  whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                  whileTap={{ scale: 0.95 }}
+                />
+              </motion.div>
+
+              {/* Title */}
+              <div className="px-6 pb-6">
+                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('reports.menu')}</h1>
+              </div>
+
+              {/* Menu Items */}
+              <div className="flex-1 overflow-y-auto px-6 pb-6">
+                <div className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
+                  <motion.button
+                    initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    transition={{ 
+                      delay: 0.2,
+                      type: 'spring',
+                      damping: 25,
+                      stiffness: 300
+                    }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      openVatManager();
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 flex items-center justify-center">
+                        <Receipt className="w-6 h-6 text-gray-900 dark:text-white" />
+                      </div>
+                      <div className="flex flex-col text-left">
+                        <span className="text-base font-semibold text-gray-900 dark:text-white">{t('reports.manageVat')}</span>
+                        <span className="text-sm text-gray-500 dark:text-gray-400">{t('reports.viewAndManageVat')}</span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                  </motion.button>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>,
+      document.body
+      ) : (
+        <AnimatePresence mode="wait">
+          {menuOpen && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => setMenuOpen(false)}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+                {/* Drag Handle */}
+                <motion.div 
+                  className="flex justify-center pt-3 pb-4"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1, duration: 0.3 }}
+                >
+                  <motion.div
+                    className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                    whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                    whileTap={{ scale: 0.95 }}
+                  />
+                </motion.div>
+
+                {/* Title */}
+                <div className="px-6 pb-6">
+                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Menu</h1>
+                </div>
+
+                {/* Menu Items */}
+                <div className="flex-1 overflow-y-auto px-6 pb-6">
+                  <div className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
+                    <motion.button
+                      initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      transition={{ 
+                        delay: 0.2,
+                        type: 'spring',
+                        damping: 25,
+                        stiffness: 300
+                      }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        openVatManager();
+                      }}
+                      className="w-full flex items-center justify-between px-4 py-4"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 flex items-center justify-center">
+                          <Receipt className="w-6 h-6 text-gray-900 dark:text-white" />
+                        </div>
+                        <div className="flex flex-col text-left">
+                          <span className="text-base font-semibold text-gray-900 dark:text-white">Manage VAT</span>
+                          <span className="text-sm text-gray-500 dark:text-gray-400">View and manage VAT collected</span>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                    </motion.button>
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+      )}
 
       {/* VAT Manager Fullscreen Modal - SpensPoints Style */}
       <AnimatePresence>
@@ -1260,32 +1462,32 @@ export const MobileReportsUI: React.FC = () => {
                 stiffness: 300,
                 mass: 0.8
               }}
-              className="fixed inset-0 bg-white z-50 flex flex-col rounded-t-3xl overflow-hidden pt-safe"
+              className="fixed inset-0 bg-white dark:bg-gray-900 z-50 flex flex-col rounded-t-3xl overflow-hidden pt-safe"
             >
               {/* Modal Header */}
-              <div className="flex items-center justify-between p-6 pt-8 border-b border-gray-100">
-                <h2 className="text-2xl font-bold text-gray-900">
-                  Manage VAT
+              <div className="flex items-center justify-between p-6 pt-8 border-b border-gray-100 dark:border-gray-700">
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+                  {t('reports.manageVat')}
                 </h2>
                 <motion.button
                   whileTap={{ scale: 0.9 }}
                   onClick={() => { setShowVatManager(false); setMenuOpen(false); }}
-                  className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-all duration-200"
+                  className="w-12 h-12 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 transition-all duration-200"
                 >
-                  <X className="w-6 h-6 text-gray-700" />
+                  <X className="w-6 h-6 text-gray-700 dark:text-gray-300" />
                 </motion.button>
               </div>
 
               {/* Summary Section */}
-              <div className="px-6 py-6 border-b bg-gray-50">
+              <div className="px-6 py-6 border-b bg-gray-50 dark:bg-gray-800">
                 <div className="flex items-center justify-between mb-4">
                   <div>
-                    <div className="text-xs text-gray-500 mb-1">VAT to be paid</div>
-                    <div className="text-3xl font-bold text-gray-900">{formatAmount(vatTotal || 0)}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('reports.vatToBePaid')}</div>
+                    <div className="text-3xl font-bold text-gray-900 dark:text-white">{formatAmount(vatTotal || 0)}</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-xs text-gray-500 mb-1">Since</div>
-                    <div className="text-sm font-medium text-gray-900">{vatResetDate ? new Date(vatResetDate).toLocaleDateString() : 'Beginning'}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('reports.since')}</div>
+                    <div className="text-sm font-medium text-gray-900 dark:text-white">{vatResetDate ? new Date(vatResetDate).toLocaleDateString() : t('reports.beginning')}</div>
                   </div>
                 </div>
                 <motion.button
@@ -1293,7 +1495,7 @@ export const MobileReportsUI: React.FC = () => {
                   onClick={handleVatPaid}
                   className="w-full h-12 rounded-full bg-black text-white font-medium transition-all duration-200"
                 >
-                  Already paid
+                  {t('reports.alreadyPaid')}
                 </motion.button>
               </div>
 
@@ -1302,11 +1504,11 @@ export const MobileReportsUI: React.FC = () => {
                 <div className="px-6 py-4">
                   {vatLoading ? (
                     <div className="text-center py-12">
-                      <div className="text-sm text-gray-500">Loading VAT orders...</div>
+                      <div className="text-sm text-gray-500 dark:text-gray-400">{t('reports.loadingVatOrders')}</div>
                     </div>
                   ) : vatOrders.length === 0 ? (
                     <div className="text-center py-12">
-                      <div className="text-sm text-gray-500">No VAT-applicable orders found.</div>
+                      <div className="text-sm text-gray-500 dark:text-gray-400">{t('reports.noVatOrdersFound')}</div>
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1316,13 +1518,13 @@ export const MobileReportsUI: React.FC = () => {
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: idx * 0.05 }}
-                          className="flex items-center justify-between border border-gray-200 rounded-2xl p-4 bg-white shadow-sm"
+                          className="flex items-center justify-between border border-gray-200 dark:border-gray-700 rounded-2xl p-4 bg-white dark:bg-gray-800 shadow-sm"
                         >
                           <div className="flex-1 min-w-0">
-                            <div className="text-lg font-bold text-gray-900">{formatAmount(row.vatAmount)}</div>
-                            <div className="text-sm text-gray-500 mt-1">{row.product?.name || row.order?.product_name}</div>
-                            <div className="text-xs text-gray-400 mt-0.5">{formatAmount(row.productPrice)}</div>
-                            <div className="text-[10px] text-gray-400 mt-1">Order #{row.order?.id?.slice(0, 8)} • {new Date(row.order?.created_at).toLocaleDateString()}</div>
+                            <div className="text-lg font-bold text-gray-900 dark:text-white">{formatAmount(row.vatAmount)}</div>
+                            <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">{row.product?.name || row.order?.product_name}</div>
+                            <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{formatAmount(row.productPrice)}</div>
+                            <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">Order #{row.order?.id?.slice(0, 8)} • {new Date(row.order?.created_at).toLocaleDateString()}</div>
                           </div>
                         </motion.div>
                       ))}
@@ -1334,6 +1536,286 @@ export const MobileReportsUI: React.FC = () => {
           </>
         )}
       </AnimatePresence>
+
+      {/* Tab Filter Modal - Slides up from bottom */}
+      <AnimatePresence mode="wait">
+        {showTabFilter && (
+          <>
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.6 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+              className="fixed inset-0 bg-black backdrop-blur-sm z-[100]"
+              onClick={() => setShowTabFilter(false)}
+            />
+
+            {/* Modal */}
+            <motion.div
+              initial={{ y: '100%', opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0 }}
+              transition={{
+                type: 'spring',
+                stiffness: 400,
+                damping: 30,
+                mass: 0.8,
+              }}
+              className="fixed bottom-0 left-0 right-0 z-[101] bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+              style={{
+                paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+              }}
+            >
+              {/* Drag Handle */}
+              <motion.div 
+                className="flex justify-center pt-3 pb-4"
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1, duration: 0.3 }}
+              >
+                <motion.div
+                  className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                  whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                  whileTap={{ scale: 0.95 }}
+                />
+              </motion.div>
+
+              {/* Title */}
+              <div className="px-6 pb-6">
+                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('reports.selectCategory')}</h1>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t('reports.chooseCategoryToView')}</p>
+              </div>
+
+              {/* Menu Items */}
+              <div className="flex-1 overflow-y-auto px-6 pb-6">
+                <div className="space-y-1">
+                  {tabs.map((tab, index) => (
+                    <motion.button
+                      key={tab.id}
+                      initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                      animate={{ opacity: 1, x: 0, scale: 1 }}
+                      transition={{ 
+                        delay: 0.2 + (index * 0.05),
+                        type: 'spring',
+                        damping: 25,
+                        stiffness: 300
+                      }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        setShowTabFilter(false);
+                      }}
+                      className={`w-full flex items-center justify-between py-4 px-2 transition-colors rounded-lg ${
+                        activeTab === tab.id
+                          ? 'bg-gray-100 dark:bg-gray-800'
+                          : 'hover:bg-gray-50 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      <span className={`text-sm font-medium ${
+                        activeTab === tab.id
+                          ? 'text-gray-900 dark:text-white'
+                          : 'text-gray-600 dark:text-gray-400'
+                      }`}>
+                        {tab.label}
+                      </span>
+                      {activeTab === tab.id && (
+                        <CheckCircle className="w-5 h-5 text-gray-700 dark:text-gray-300 flex-shrink-0" />
+                      )}
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Date Filter Modal - Slides up from bottom */}
+      {mounted && typeof window !== 'undefined' ? createPortal(
+        <AnimatePresence mode="wait">
+          {showDateFilter && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => setShowDateFilter(false)}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+                {/* Drag Handle */}
+                <motion.div 
+                  className="flex justify-center pt-3 pb-4"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1, duration: 0.3 }}
+                >
+                  <motion.div
+                    className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                    whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                    whileTap={{ scale: 0.95 }}
+                  />
+                </motion.div>
+
+                {/* Title */}
+                <div className="px-6 pb-6">
+                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Select Date Range</h1>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Choose a time period for your reports</p>
+                </div>
+
+                {/* Menu Items */}
+                <div className="flex-1 overflow-y-auto px-6 pb-6">
+                  <div className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
+                    {dateRangeOptions.map((option, index) => (
+                      <motion.button
+                        key={option.value}
+                        initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        transition={{ 
+                          delay: 0.2 + (index * 0.05),
+                          type: 'spring',
+                          damping: 25,
+                          stiffness: 300
+                        }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => {
+                          setDateRange(option.value);
+                          setShowDateFilter(false);
+                        }}
+                        className="w-full flex items-center justify-between px-4 py-4 transition-colors"
+                      >
+                        <span className={`text-base font-semibold ${
+                          dateRange === option.value
+                            ? 'text-gray-900 dark:text-white'
+                            : 'text-gray-600 dark:text-gray-400'
+                        }`}>
+                          {option.label}
+                        </span>
+                        {dateRange === option.value && (
+                          <CheckCircle className="w-5 h-5 text-gray-900 dark:text-white flex-shrink-0" />
+                        )}
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body
+      ) : (
+        <AnimatePresence mode="wait">
+          {showDateFilter && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => setShowDateFilter(false)}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+                {/* Drag Handle */}
+                <motion.div 
+                  className="flex justify-center pt-3 pb-4"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1, duration: 0.3 }}
+                >
+                  <motion.div
+                    className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                    whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                    whileTap={{ scale: 0.95 }}
+                  />
+                </motion.div>
+
+                {/* Title */}
+                <div className="px-6 pb-6">
+                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t('reports.selectDateRange')}</h1>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t('reports.chooseTimePeriod')}</p>
+                </div>
+
+                {/* Menu Items */}
+                <div className="flex-1 overflow-y-auto px-6 pb-6">
+                  <div className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
+                    {dateRangeOptions.map((option, index) => (
+                      <motion.button
+                        key={option.value}
+                        initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                        animate={{ opacity: 1, x: 0, scale: 1 }}
+                        transition={{ 
+                          delay: 0.2 + (index * 0.05),
+                          type: 'spring',
+                          damping: 25,
+                          stiffness: 300
+                        }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => {
+                          setDateRange(option.value);
+                          setShowDateFilter(false);
+                        }}
+                        className="w-full flex items-center justify-between px-4 py-4 transition-colors"
+                      >
+                        <span className={`text-base font-semibold ${
+                          dateRange === option.value
+                            ? 'text-gray-900 dark:text-white'
+                            : 'text-gray-600 dark:text-gray-400'
+                        }`}>
+                          {option.label}
+                        </span>
+                        {dateRange === option.value && (
+                          <CheckCircle className="w-5 h-5 text-gray-900 dark:text-white flex-shrink-0" />
+                        )}
+                      </motion.button>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+      )}
     </div>
   );
 };

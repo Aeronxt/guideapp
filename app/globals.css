@@ -128,11 +128,11 @@ All colors MUST be HSL.
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 0 0% 20%;
+    --card-foreground: 0 0% 100%;
 
     --popover: 222.2 84% 4.9%;
     --popover-foreground: 210 40% 98%;
@@ -177,10 +177,11 @@ All colors MUST be HSL.
     overscroll-behavior: none;
     overscroll-behavior-y: none;
     overscroll-behavior-x: none;
+    @apply dark:bg-black;
   }
 
   body {
-    @apply bg-gray-50 text-foreground;
+    @apply bg-gray-50 dark:bg-black text-foreground;
     font-family: 'Aeonik Pro', var(--font-aeonik-pro), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     height: 100%;
     width: 100%;
@@ -194,22 +195,58 @@ All colors MUST be HSL.
     font-family: 'Aeonik Pro', var(--font-aeonik-pro), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
 
-  /* Custom scrollbar for better aesthetics */
-  ::-webkit-scrollbar {
-    width: 6px;
+  /* Global scrollbar hiding - hide all scrollbars site-wide */
+  * {
+    /* Firefox */
+    scrollbar-width: none !important;
+    /* IE and Edge */
+    -ms-overflow-style: none !important;
   }
 
-  ::-webkit-scrollbar-track {
-    background: #f1f5f9;
+  /* Webkit browsers (Chrome, Safari, Opera) */
+  *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
   }
 
-  ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 3px;
+  *::-webkit-scrollbar-track {
+    display: none !important;
+    background: transparent !important;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+  *::-webkit-scrollbar-thumb {
+    display: none !important;
+    background: transparent !important;
+  }
+
+  *::-webkit-scrollbar-corner {
+    display: none !important;
+    background: transparent !important;
+  }
+
+  /* Ensure html and body also hide scrollbars */
+  html {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+
+  html::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  body {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+
+  body::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
   }
 
   /* Chart container styling */
@@ -458,17 +495,17 @@ All colors MUST be HSL.
     padding-top: max(env(safe-area-inset-top), 47px);
   }
 
-  /* Mobile-specific safe area padding */
-  @media (max-width: 768px) {
+  /* Mobile-specific safe area padding - includes tablets */
+  @media (max-width: 1024px) {
     .pt-safe-mobile-only {
       padding-top: max(env(safe-area-inset-top), 47px);
     }
   }
 
-  /* Ensure consistent spacing across all mobile pages */
-  @media (max-width: 768px) {
+  /* Ensure consistent spacing across all mobile pages - includes tablets */
+  @media (max-width: 1024px) {
     body {
-      padding-top: max(env(safe-area-inset-top), 47px) !important;
+      padding-top: max(env(safe-area-inset-top), 2px) !important;
     }
   }
 
@@ -534,15 +571,184 @@ All colors MUST be HSL.
     left: 0 !important;
     right: 0 !important;
     width: 100% !important;
-    z-index: 50 !important;
-    transform: translateZ(0) !important;
-    -webkit-transform: translateZ(0) !important;
+    z-index: 40 !important;
+    /* Removed transform: translateZ(0) to avoid creating stacking context issues */
     -webkit-backface-visibility: hidden !important;
     backface-visibility: hidden !important;
     pointer-events: auto !important;
   }
+  
+  /* Lower z-index when hidden to ensure modals are on top */
+  .fixed-bottom-nav[style*="zIndex: 0"],
+  .fixed-bottom-nav[style*="z-index: 0"],
+  .fixed-bottom-nav[data-hidden="true"],
+  .fixed-bottom-nav.pointer-events-none {
+    z-index: 0 !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+  }
   #__next, [data-nextjs-scroll-focus-boundary] {
     overscroll-behavior: none;
     overscroll-behavior-y: none;
+  }
+
+  /* Hide video controls for background theme videos on mobile */
+  video[data-background-theme]::-webkit-media-controls {
+    display: none !important;
+  }
+  video[data-background-theme]::-webkit-media-controls-enclosure {
+    display: none !important;
+  }
+  video[data-background-theme]::-webkit-media-controls-panel {
+    display: none !important;
+  }
+  video[data-background-theme]::-webkit-media-controls-play-button {
+    display: none !important;
+  }
+  video[data-background-theme]::-webkit-media-controls-start-playback-button {
+    display: none !important;
+  }
+
+  /* Additional mobile-specific video control hiding */
+  @media (max-width: 768px) {
+    video::-webkit-media-controls {
+      display: none !important;
+    }
+    video::-webkit-media-controls-enclosure {
+      display: none !important;
+    }
+    video::-webkit-media-controls-panel {
+      display: none !important;
+    }
+    video::-webkit-media-controls-play-button {
+      display: none !important;
+    }
+    video::-webkit-media-controls-start-playback-button {
+      display: none !important;
+    }
+  }
+
+  /* ===== TABLET VIEWPORT STYLES ===== */
+  /* Force mobile UI behavior on tablets (768px - 1024px) */
+  
+  /* Viewport classes for conditional rendering */
+  .viewport-mobile,
+  .viewport-tablet {
+    /* Tablets use mobile UI */
+  }
+
+  .viewport-desktop {
+    /* Desktop-specific styles */
+  }
+
+  /* Tablet-specific adjustments - stretch mobile UI */
+  @media (min-width: 768px) and (max-width: 1024px) {
+    /* Root container stretches to full width */
+    #root {
+      width: 100%;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Allow mobile components to stretch */
+    .mobile-container,
+    .mobile-layout {
+      max-width: 100%;
+      width: 100%;
+    }
+
+    /* Maintain mobile navigation on tablets */
+    .fixed-bottom-nav {
+      width: 100% !important;
+      max-width: 100% !important;
+    }
+
+    /* Stretch content areas while maintaining mobile layout */
+    main,
+    .main-content {
+      width: 100%;
+      max-width: 100%;
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+
+    /* Adjust grid layouts for tablets */
+    .grid-mobile {
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    }
+
+    /* Increase touch targets slightly for tablets */
+    button,
+    a,
+    input,
+    select,
+    textarea {
+      min-height: 44px;
+    }
+
+    /* Maintain mobile font sizes but allow slight scaling */
+    html {
+      font-size: 16px;
+    }
+  }
+
+  /* iPad-specific styles */
+  @media only screen 
+    and (min-device-width: 768px) 
+    and (max-device-width: 1024px) {
+    
+    /* Force mobile viewport behavior */
+    body {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+
+    /* Prevent desktop-style layouts */
+    .desktop-only {
+      display: none !important;
+    }
+
+    /* Ensure mobile navigation is visible */
+    .mobile-nav,
+    .mobile-only {
+      display: flex !important;
+    }
+
+    /* Stretch cards and containers */
+    .card,
+    .container {
+      max-width: 100%;
+    }
+  }
+
+  /* Capacitor-specific tablet handling */
+  @media (min-width: 768px) and (max-width: 1024px) {
+    /* iOS safe area handling for tablets */
+    .pt-safe-mobile-only {
+      padding-top: max(env(safe-area-inset-top), 47px);
+    }
+
+    /* Android tablet adjustments */
+    body {
+      padding-top: max(env(safe-area-inset-top), 2px) !important;
+    }
+  }
+
+  /* Hide desktop-specific elements on tablets */
+  @media (max-width: 1024px) {
+    .desktop-sidebar,
+    .desktop-header,
+    .desktop-menu {
+      display: none !important;
+    }
+
+    /* Show mobile elements on tablets */
+    .mobile-header,
+    .mobile-menu,
+    .mobile-sidebar {
+      display: block !important;
+    }
   }
 } 

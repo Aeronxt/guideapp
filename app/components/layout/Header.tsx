@@ -17,6 +17,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 const allNavigationItems = [
   { label: 'Overview', path: '/', permission: 'canAccessDashboard' },
   { label: 'Performance', path: '/reports', permission: 'canAccessReports' },
+  { label: 'Manage Property', path: '/manageproperty', permission: 'canAccessManageProperty' },
+  { label: 'My Properties', path: '/my-properties', permission: 'canAccessMyProperties' },
   { label: 'Orders', path: '/orders', permission: 'canAccessOrders' },
   { label: 'Customers', path: '/customers', permission: 'canAccessCustomers' },
   { label: 'Product', path: '/items', permission: 'canAccessItems' },
@@ -74,15 +76,15 @@ export const Header: React.FC = () => {
   }
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 transition-all duration-300 ease-in-out px-6">
+    <header className="fixed top-0 left-0 right-0 z-50 transition-all duration-300 ease-in-out px-6 bg-black/60 backdrop-blur-sm">
       <div className={cn(
         "flex justify-between items-center transition-all duration-300 ease-in-out",
         isScrolled 
           ? "py-2 justify-center" 
-          : "py-4"
+          : "py-2"
       )}>
         <img src="https://cpwowrsesrefnugctpos.supabase.co/storage/v1/object/public/public//spensitlogo.png" alt="Spensit Dashboard Logo" className={cn(
-          "w-35 h-12 transition-all duration-300 ease-in-out",
+          "w-35 h-12 transition-all duration-300 ease-in-out brightness-0 invert",
           isScrolled ? "opacity-0 w-0 overflow-hidden" : "opacity-100"
         )} />
         
@@ -90,7 +92,7 @@ export const Header: React.FC = () => {
         <nav className={cn(
           "hidden md:flex items-center space-x-1 transition-all duration-300 ease-in-out",
           isScrolled 
-            ? "bg-white/90 backdrop-blur-md shadow-lg rounded-full px-4 py-2 border border-gray-200/50" 
+            ? "bg-black/80 backdrop-blur-md shadow-lg rounded-full px-4 py-2 border border-gray-700/50" 
             : ""
         )}>
           {isLoadingNav ? (
@@ -99,16 +101,16 @@ export const Header: React.FC = () => {
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                   key={`skeleton-${i}`}
-                  className="px-6 py-2.5 rounded-full bg-gray-100 animate-pulse"
+                  className="px-6 py-2.5 rounded-full bg-white/10 animate-pulse"
                   style={{ width: `${60 + i * 10}px` }}
                 >
-                  <div className="h-4 bg-gray-200 rounded"></div>
+                  <div className="h-4 bg-white/20 rounded"></div>
                 </div>
               ))}
             </>
           ) : navigationItems.length === 0 ? (
             // No permissions - show message or default items
-            <div className="px-6 py-2.5 text-sm text-gray-400">
+            <div className="px-6 py-2.5 text-sm text-gray-300">
               Loading navigation...
             </div>
           ) : (
@@ -122,8 +124,8 @@ export const Header: React.FC = () => {
                   className={cn(
                     "px-6 py-2.5 rounded-full text-sm font-medium transition-all duration-200",
                     isActive
-                      ? "bg-slate-900 text-white shadow-lg"
-                      : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                      ? "bg-white/20 text-white shadow-lg"
+                      : "text-gray-300 hover:text-white hover:bg-white/10"
                   )}
                 >
                   {item.label}
@@ -142,7 +144,7 @@ export const Header: React.FC = () => {
           <ChatIcon size="sm" />
           
           {/* Search icon */}
-          <button className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-lg transition-colors">
+          <button className="p-2 text-gray-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
@@ -154,12 +156,12 @@ export const Header: React.FC = () => {
           {/* User profile */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-3 pl-3 border-l border-gray-200 hover:bg-gray-50 rounded-lg p-2 transition-colors">
+              <button className="flex items-center gap-3 pl-3 border-l border-gray-700 hover:bg-white/10 rounded-lg p-2 transition-colors">
                 <div className="text-right hidden sm:block">
-                  <div className="text-sm font-medium text-gray-900">
+                  <div className="text-sm font-medium text-white">
                     {brand?.name || 'Your Brand'}
                   </div>
-                  <div className="text-xs text-gray-500">
+                  <div className="text-xs text-gray-300">
                     {user?.email || 'No email'}
                   </div>
                 </div>
@@ -176,7 +178,7 @@ export const Header: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <ChevronDown className="w-4 h-4 text-gray-400" />
+                <ChevronDown className="w-4 h-4 text-gray-300" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">

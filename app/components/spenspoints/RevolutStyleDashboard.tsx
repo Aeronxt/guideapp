@@ -25,10 +25,8 @@ import {
   Link2,
   UserPlus,
   Coins,
-  Shield,
   Percent,
   CreditCard,
-  Plane,
   ShoppingBag,
   Smartphone,
   Home,
@@ -40,6 +38,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import LoungeModal from './LoungeModal';
 
 interface SpensPointsData {
   id: string;
@@ -185,27 +184,25 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
   }, [data.total_points, data.tier_level, data.brand_id]);
 
   const productOptions = [
-    { id: 'flights', icon: Plane, title: 'Flights', color: 'text-gray-900' },
+    { id: 'lounges', icon: Armchair, title: 'Lounges', color: 'text-gray-900' },
+    { id: 'giftcards', icon: Gift, title: 'Gift Cards', color: 'text-gray-900' },
     { id: 'stays', icon: TreePine, title: 'Stays', color: 'text-gray-900' },
     { id: 'esim', icon: Smartphone, title: 'eSIM', color: 'text-gray-900' },
     { id: 'shops', icon: ShoppingBag, title: 'Shops', color: 'text-gray-900' },
-    { id: 'giftcards', icon: Gift, title: 'Gift Cards', color: 'text-gray-900' },
-    { id: 'insurance', icon: Shield, title: 'Insurance', color: 'text-gray-900' },
-    { id: 'lounges', icon: Armchair, title: 'Lounges', color: 'text-gray-900' },
     { id: 'experiences', icon: Ticket, title: 'Experiences', color: 'text-gray-900' },
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {/* Revolut Style Gradient Header */}
-      <div className={`relative bg-gradient-to-br ${currentTier.gradient} px-8 pt-16 pb-32 overflow-hidden`}>
+      <div className={`relative bg-gradient-to-br ${currentTier.gradient} px-8 pt-16 pb-32 overflow-hidden -mt-20`}>
         {/* Abstract gradient decorative elements */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -mr-48 -mt-48" />
         <div className="absolute bottom-0 left-0 w-64 h-64 bg-white/10 rounded-full blur-2xl -ml-32 -mb-32" />
         <div className="absolute top-1/2 left-1/2 w-48 h-48 bg-white/5 rounded-full blur-xl" />
         
         {/* Gradient fade to white at bottom */}
-        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-b from-transparent to-gray-50" />
+        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-b from-transparent to-gray-50 dark:to-gray-900" />
         
         <div className="relative z-10 max-w-[1400px] mx-auto">
           {/* Card Frame - Desktop Only (3.375" x 2.125" = 324px x 204px) */}
@@ -275,7 +272,7 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
           </div>
 
           {/* SpensPoints Label and Points Display */}
-          <div className="text-center">
+          <div className="text-center pt-12">
             <p className="text-white/80 text-lg font-medium mb-8">SpensPoints</p>
             
             {/* Large Points Display with Icon - Mobile Style */}
@@ -285,7 +282,7 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
               transition={{ duration: 0.5 }}
               className="mb-12 flex items-center justify-center gap-4"
             >
-              <Coins className="w-14 h-14 text-white" />
+              <img src="/gem.png" alt="Gem" className="w-8 h-8" />
               <h1 className="text-7xl font-bold text-white tracking-tight">
                 {data.points_available.toLocaleString()}
               </h1>
@@ -328,17 +325,17 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
 
       {/* Main Content - Mobile Inspired Clean Design */}
       <div className="max-w-[1400px] mx-auto px-8 -mt-16 relative z-20">
-        {/* Products Section - Mobile Style */}
+        {/* Products Section - Gaussian Blur Card */}
         <motion.div 
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.2 }}
-          className="bg-white rounded-3xl p-8 shadow-sm mb-6"
+          className="relative backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-3xl p-8 mb-6"
         >
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">Products</h2>
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">Products</h2>
           
-          {/* Product Grid - 8 columns for desktop */}
-          <div className="grid grid-cols-4 lg:grid-cols-8 gap-6">
+          {/* Product Grid - 3 columns */}
+          <div className="grid grid-cols-3 gap-6">
             {productOptions.map((product, index) => {
               const Icon = product.icon;
               return (
@@ -352,10 +349,10 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
                   onClick={() => setSelectedModal(product.id)}
                   className="flex flex-col items-center gap-3 group"
                 >
-                  <div className="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center group-hover:bg-gray-200 transition-all duration-200 shadow-sm">
-                    <Icon className={`w-9 h-9 ${product.color}`} />
+                  <div className="w-20 h-20 backdrop-blur-xl bg-white/50 dark:bg-gray-700/50 rounded-2xl flex items-center justify-center transition-all duration-200">
+                    <Icon className={`w-9 h-9 ${product.color} dark:text-white`} />
                   </div>
-                  <span className="text-sm text-gray-900 text-center leading-tight font-medium">{product.title}</span>
+                  <span className="text-sm text-gray-900 dark:text-white text-center leading-tight font-medium">{product.title}</span>
                 </motion.button>
               );
             })}
@@ -367,9 +364,9 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ delay: 0.3 }}
-          className="bg-white rounded-3xl p-8 shadow-sm mb-6"
+          className="bg-white dark:bg-gray-800 rounded-3xl p-8 shadow-sm mb-6"
         >
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">Plans</h2>
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">Plans</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {Object.entries(TIER_CONFIG).map(([tierName, tier], index) => {
@@ -388,38 +385,38 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
                   whileHover={{ scale: isUnlocked ? 1.03 : 1 }}
                   className={`relative p-6 rounded-2xl border-2 transition-all ${
                     isCurrentTier 
-                      ? `border-gray-900 bg-gray-50` 
+                      ? `border-gray-900 dark:border-white bg-gray-50 dark:bg-gray-700` 
                       : isUnlocked
-                      ? 'border-gray-200 hover:border-gray-300'
-                      : 'border-gray-100 opacity-50'
+                      ? 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                      : 'border-gray-100 dark:border-gray-700 opacity-50'
                   }`}
                 >
                   {/* Current Badge */}
                   {isCurrentTier && (
                     <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                      <Badge className="bg-gray-900 text-white border-none">Current</Badge>
+                      <Badge className="bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-none">Current</Badge>
                     </div>
                   )}
 
                   <div className="flex flex-col items-center text-center">
-                    <div className={`w-16 h-16 rounded-2xl ${tier.bgColor} flex items-center justify-center mb-4`}>
+                    <div className={`w-16 h-16 rounded-2xl ${tier.bgColor} dark:bg-gray-700 flex items-center justify-center mb-4`}>
                       {isUnlocked ? (
-                        <TierIconComp className={`w-8 h-8 ${tier.textColor}`} />
+                        <TierIconComp className={`w-8 h-8 ${tier.textColor} dark:text-white`} />
                       ) : (
-                        <Lock className="w-8 h-8 text-gray-400" />
+                        <Lock className="w-8 h-8 text-gray-400 dark:text-gray-500" />
                       )}
                     </div>
                     
-                    <h3 className="text-lg font-bold text-gray-900 mb-2">{tier.name}</h3>
-                    <p className="text-sm text-gray-500 mb-4">
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">{tier.name}</h3>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
                       {tier.threshold === 0 ? 'Entry level' : `${tier.threshold.toLocaleString()}+ points`}
                     </p>
                     
                     <div className="space-y-2 w-full">
                       {tier.benefits.map((benefit, idx) => (
                         <div key={idx} className="flex items-start gap-2">
-                          <Check className={`w-4 h-4 mt-0.5 flex-shrink-0 ${isUnlocked ? tier.textColor : 'text-gray-300'}`} />
-                          <span className={`text-xs text-left ${isUnlocked ? 'text-gray-600' : 'text-gray-400'}`}>{benefit}</span>
+                          <Check className={`w-4 h-4 mt-0.5 flex-shrink-0 ${isUnlocked ? tier.textColor : 'text-gray-300 dark:text-gray-500'}`} />
+                          <span className={`text-xs text-left ${isUnlocked ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}>{benefit}</span>
                         </div>
                       ))}
                     </div>
@@ -437,11 +434,11 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ delay: 0.4 }}
-            className="bg-white rounded-3xl p-8 shadow-sm"
+            className="bg-white dark:bg-gray-800 rounded-3xl p-8 shadow-sm"
           >
             <div className="flex items-center gap-2 mb-6">
-              <h2 className="text-xl font-semibold text-gray-900">Earn Points</h2>
-              <Badge className="bg-green-50 text-green-700 border-green-200">
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Earn Points</h2>
+              <Badge className="bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 border-green-200 dark:border-green-700">
                 <Zap className="w-3 h-3 mr-1" />
                 Active
               </Badge>
@@ -459,18 +456,18 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
                   <motion.div
                     key={idx}
                     whileHover={{ x: 4 }}
-                    className="flex items-center justify-between p-4 rounded-2xl hover:bg-gray-50 transition-all cursor-pointer group"
+                    className="flex items-center justify-between p-4 rounded-2xl hover:bg-gray-50 dark:hover:bg-gray-700 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center group-hover:bg-gray-200 transition-colors">
-                        <Icon className="w-6 h-6 text-gray-900" />
+                      <div className="w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded-xl flex items-center justify-center group-hover:bg-gray-200 dark:group-hover:bg-gray-600 transition-colors">
+                        <Icon className="w-6 h-6 text-gray-900 dark:text-white" />
                       </div>
                       <div className="text-left">
-                        <p className="font-medium text-gray-900">{item.title}</p>
-                        <p className="text-sm text-gray-500">+{item.points} points</p>
+                        <p className="font-medium text-gray-900 dark:text-white">{item.title}</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400">+{item.points} points</p>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 transition-colors" />
+                    <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500 group-hover:text-gray-600 dark:group-hover:text-gray-400 transition-colors" />
                   </motion.div>
                 );
               })}
@@ -482,9 +479,9 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             transition={{ delay: 0.5 }}
-            className="bg-white rounded-3xl p-8 shadow-sm"
+            className="bg-white dark:bg-gray-800 rounded-3xl p-8 shadow-sm"
           >
-            <h2 className="text-xl font-semibold text-gray-900 mb-6">Redeem Rewards</h2>
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">Redeem Rewards</h2>
             
             <div className="space-y-3">
               {[
@@ -501,23 +498,23 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
                     whileHover={canRedeem ? { x: 4 } : {}}
                     className={`flex items-center justify-between p-4 rounded-2xl transition-all ${
                       canRedeem 
-                        ? 'hover:bg-gray-50 cursor-pointer group' 
+                        ? 'hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer group' 
                         : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-4">
-                      <div className={`w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center ${canRedeem ? 'group-hover:bg-gray-200' : ''} transition-colors`}>
-                        <Icon className="w-6 h-6 text-gray-900" />
+                      <div className={`w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded-xl flex items-center justify-center ${canRedeem ? 'group-hover:bg-gray-200 dark:group-hover:bg-gray-600' : ''} transition-colors`}>
+                        <Icon className="w-6 h-6 text-gray-900 dark:text-white" />
                       </div>
                       <div className="text-left">
-                        <p className="font-medium text-gray-900">{item.title}</p>
-                        <p className="text-sm text-gray-500">{item.value} • {item.points.toLocaleString()} pts</p>
+                        <p className="font-medium text-gray-900 dark:text-white">{item.title}</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400">{item.value} • {item.points.toLocaleString()} pts</p>
                       </div>
                     </div>
                     {canRedeem ? (
-                      <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-gray-600 transition-colors" />
+                      <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500 group-hover:text-gray-600 dark:group-hover:text-gray-400 transition-colors" />
                     ) : (
-                      <Lock className="w-5 h-5 text-gray-300" />
+                      <Lock className="w-5 h-5 text-gray-300 dark:text-gray-600" />
                     )}
                   </motion.div>
                 );
@@ -551,47 +548,53 @@ const RevolutStyleDashboard: React.FC<RevolutStyleDashboardProps> = ({ data, onR
                 damping: 25, 
                 stiffness: 300
               }}
-              className="fixed inset-0 m-auto w-full max-w-md h-fit bg-white z-50 rounded-3xl shadow-2xl overflow-hidden"
+              className="fixed inset-0 m-auto w-full max-w-md h-[90vh] bg-white dark:bg-gray-900 z-50 rounded-3xl shadow-2xl overflow-hidden"
             >
-              {/* Modal Header */}
-              <div className="flex items-center justify-between p-6 border-b border-gray-100">
-                <h2 className="text-2xl font-bold text-gray-900 capitalize">
-                  {productOptions.find(p => p.id === selectedModal)?.title}
-                </h2>
-                <motion.button
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setSelectedModal(null)}
-                  className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors"
-                >
-                  <X className="w-5 h-5 text-gray-700" />
-                </motion.button>
-              </div>
-
-              {/* Modal Content */}
-              <div className="p-12">
-                <motion.div
-                  initial={{ scale: 0.8, opacity: 0, y: 20 }}
-                  animate={{ scale: 1, opacity: 1, y: 0 }}
-                  transition={{ delay: 0.1 }}
-                  className="text-center"
-                >
-                  {/* Icon Container */}
-                  <div className="w-24 h-24 bg-gray-100 rounded-3xl flex items-center justify-center mx-auto mb-6">
-                    {(() => {
-                      const product = productOptions.find(p => p.id === selectedModal);
-                      const Icon = product?.icon || Star;
-                      return <Icon className="w-12 h-12 text-gray-400" />;
-                    })()}
+              {selectedModal === 'lounges' ? (
+                <LoungeModal onClose={() => setSelectedModal(null)} />
+              ) : (
+                <>
+                  {/* Modal Header */}
+                  <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-gray-700">
+                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white capitalize">
+                      {productOptions.find(p => p.id === selectedModal)?.title}
+                    </h2>
+                    <motion.button
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setSelectedModal(null)}
+                      className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      <X className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                    </motion.button>
                   </div>
-                  
-                  <h3 className="text-2xl font-bold text-gray-900 mb-4">
-                    No Current Offers
-                  </h3>
-                  <p className="text-gray-500 leading-relaxed">
-                    Check back soon for exciting rewards and opportunities in this category.
-                  </p>
-                </motion.div>
-              </div>
+
+                  {/* Modal Content */}
+                  <div className="p-12">
+                    <motion.div
+                      initial={{ scale: 0.8, opacity: 0, y: 20 }}
+                      animate={{ scale: 1, opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1 }}
+                      className="text-center"
+                    >
+                      {/* Icon Container */}
+                      <div className="w-24 h-24 bg-gray-100 dark:bg-gray-800 rounded-3xl flex items-center justify-center mx-auto mb-6">
+                        {(() => {
+                          const product = productOptions.find(p => p.id === selectedModal);
+                          const Icon = product?.icon || Star;
+                          return <Icon className="w-12 h-12 text-gray-400 dark:text-gray-500" />;
+                        })()}
+                      </div>
+                      
+                      <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
+                        No Current Offers
+                      </h3>
+                      <p className="text-gray-500 dark:text-gray-400 leading-relaxed">
+                        Check back soon for exciting rewards and opportunities in this category.
+                      </p>
+                    </motion.div>
+                  </div>
+                </>
+              )}
             </motion.div>
           </>
         )}

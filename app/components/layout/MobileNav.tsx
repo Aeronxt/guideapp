@@ -10,6 +10,7 @@ import { useIOSDeviceInfo } from "@/hooks/use-ios-device-info";
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useBottomNav } from '@/contexts/BottomNavContext';
 import { useHapticFeedback } from '@/hooks/use-haptic-feedback';
+import { useTheme } from '@/contexts/ThemeContext';
 import { ArrowDown, RefreshCw } from 'lucide-react';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -57,6 +58,11 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
   const { user, loading: authLoading } = useAuth();
   const { hideBottomNav } = useBottomNav();
   const { triggerImpact } = useHapticFeedback();
+  const { theme, mode, getThemeVideoPath } = useTheme();
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
   
   // Pull-to-refresh state
   const [pullDistance, setPullDistance] = useState(0);
@@ -177,23 +183,66 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
 
   // Determine the styling based on iOS version for floating pill nav
   const getNavBarStyle = () => {
+    const isDark = mode === 'dark';
+    
+    // Transparent Gaussian Blur Glass Style - no backdrop or drop shadows
+    // Falls naturally on content with just blur and subtle border
+    
+    // When theme is active, use even more transparency to show theme through
+    if (hasThemeBackground) {
+      if (!isIOS) {
+        // Web/Android - Transparent gaussian blur with theme
+        return isDark 
+          ? "bg-gray-900/10 backdrop-blur-3xl border border-white/10"
+          : "bg-white/10 backdrop-blur-3xl border border-white/20";
+      }
+      
+      if (hasLiquidGlassSupport && iosVersion !== null && iosVersion >= 18) {
+        // iOS 18+ - Ultra transparent liquid glass with theme
+        return isDark
+          ? "bg-gray-900/5 backdrop-blur-3xl border border-white/5"
+          : "bg-white/5 backdrop-blur-3xl border border-white/15";
+      } else if (iosVersion !== null && iosVersion >= 15) {
+        // iOS 15-17 - Transparent gaussian blur with theme
+        return isDark
+          ? "bg-gray-900/10 backdrop-blur-3xl border border-white/8"
+          : "bg-white/10 backdrop-blur-3xl border border-white/18";
+      } else {
+        // iOS 14 and below - Transparent blur with theme
+        return isDark
+          ? "bg-gray-900/15 backdrop-blur-2xl border border-white/10"
+          : "bg-white/15 backdrop-blur-2xl border border-white/20";
+      }
+    }
+    
+    // Default transparent gaussian blur glass style when no theme
     if (!isIOS) {
-      // Web/Android - Enhanced glass pill with shadow
-      return "bg-white/80 backdrop-blur-2xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.12),0_2px_8px_rgba(0,0,0,0.08)]";
+      // Web/Android - Transparent gaussian blur glass
+      return isDark
+        ? "bg-gray-900/15 backdrop-blur-3xl border border-white/10"
+        : "bg-white/15 backdrop-blur-3xl border border-white/20";
     }
 
     if (hasLiquidGlassSupport && iosVersion !== null && iosVersion >= 18) {
-      // iOS 18+ - Liquid Glass (Glassmorphic) Effect for pill
-      return "bg-white/25 backdrop-blur-3xl border border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),0_2px_12px_rgba(255,255,255,0.1)]";
+      // iOS 18+ - Ultra transparent liquid glass
+      return isDark
+        ? "bg-gray-900/10 backdrop-blur-3xl border border-white/8"
+        : "bg-white/10 backdrop-blur-3xl border border-white/15";
     } else if (iosVersion !== null && iosVersion >= 15) {
-      // iOS 15-17 - Modern Translucent Blur for pill
-      return "bg-white/70 backdrop-blur-2xl border border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),0_2px_8px_rgba(0,0,0,0.08)]";
+      // iOS 15-17 - Transparent gaussian blur glass
+      return isDark
+        ? "bg-gray-900/15 backdrop-blur-3xl border border-white/10"
+        : "bg-white/15 backdrop-blur-3xl border border-white/18";
     } else if (iosVersion !== null && iosVersion >= 13) {
-      // iOS 13-14 - Material Design with iOS styling for pill
-      return "bg-white/85 backdrop-blur-xl border border-white/40 shadow-[0_8px_24px_rgba(0,0,0,0.12)]";
+      // iOS 13-14 - Transparent blur glass
+      return isDark
+        ? "bg-gray-900/20 backdrop-blur-2xl border border-white/12"
+        : "bg-white/20 backdrop-blur-2xl border border-white/20";
     } else {
-      // iOS 12 and below - Traditional with enhanced glass
-      return "bg-white/90 backdrop-blur-lg border border-white/50 shadow-[0_8px_24px_rgba(0,0,0,0.1)]";
+      // iOS 12 and below - Semi-transparent glass
+      return isDark
+        ? "bg-gray-900/25 backdrop-blur-xl border border-white/15"
+        : "bg-white/25 backdrop-blur-xl border border-white/22";
     }
   };
 
@@ -207,6 +256,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
 
   const getItemStyle = (isActive: boolean) => {
     const balloonScale = getBalloonScale(isActive);
+    const isDark = mode === 'dark';
     const baseStyles = cn(
       "flex flex-col items-center gap-1 py-2 px-1 text-sm",
       "transition-all duration-300 ease-out origin-center",
@@ -216,7 +266,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
     if (!isIOS) {
       return cn(
         baseStyles,
-        isActive ? "text-primary" : "text-gray-600"
+        isActive ? "text-primary" : (isDark ? "text-gray-400" : "text-gray-600")
       );
     }
 
@@ -226,7 +276,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
         baseStyles,
         isActive 
           ? "text-primary font-medium" 
-          : "text-gray-600"
+          : (isDark ? "text-gray-400" : "text-gray-600")
       );
     } else if (iosVersion !== null && iosVersion >= 15) {
       // iOS 15-17 - Modern iOS styling
@@ -234,7 +284,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
         baseStyles,
         isActive 
           ? "text-primary font-semibold" 
-          : "text-gray-600"
+          : (isDark ? "text-gray-400" : "text-gray-600")
       );
     } else {
       // iOS 14 and below - Traditional styling
@@ -242,7 +292,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
         baseStyles,
         isActive 
           ? "text-primary font-medium" 
-          : "text-gray-600"
+          : (isDark ? "text-gray-400" : "text-gray-600")
       );
     }
   };
@@ -290,7 +340,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
                 )}
               </motion.div>
               <motion.div
-                className="w-24 h-1 bg-gray-200 rounded-full overflow-hidden"
+                className="w-24 h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden"
                 style={{ opacity: pullProgress }}
               >
                 <motion.div
@@ -304,7 +354,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
                 <motion.p
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="text-xs text-gray-600 font-medium"
+                  className="text-xs text-gray-600 dark:text-gray-400 font-medium"
                 >
                   Refreshing...
                 </motion.p>
@@ -318,8 +368,11 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
       <div 
         ref={navRef}
         className={cn(
-          "fixed-bottom-nav md:hidden"
+          "fixed-bottom-nav md:hidden",
+          hideBottomNav && "pointer-events-none"
         )}
+        data-hidden={hideBottomNav ? "true" : "false"}
+        style={hideBottomNav ? { zIndex: 0, pointerEvents: 'none' } : { zIndex: 40 }}
       >
         <div 
           className="px-8 pb-6 pt-2"
@@ -358,7 +411,7 @@ export const MobileNav = ({ hide = false }: MobileNavProps = {}) => {
                       alt={item.name}
                       width={24}
                       height={24}
-                      className="w-full h-full object-contain"
+                      className="w-full h-full object-contain dark:brightness-0 dark:invert"
                       unoptimized
                     />
                   </div>

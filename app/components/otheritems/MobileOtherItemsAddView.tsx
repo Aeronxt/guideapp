@@ -269,13 +269,13 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
   };
 
   return (
-    <div className="fixed inset-0 bg-white z-50 flex flex-col rounded-t-3xl pt-safe" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-      <motion.div className="bg-white border-b border-gray-100 px-4 py-4" initial={{ y: -100 }} animate={{ y: 0 }} transition={swiftTransition}>
+    <div className="fixed inset-0 bg-white dark:bg-black z-50 flex flex-col rounded-t-3xl pt-safe" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+      <motion.div className="bg-white dark:bg-black border-b border-gray-100 dark:border-gray-800 px-4 py-4" initial={{ y: -100 }} animate={{ y: 0 }} transition={swiftTransition}>
         <div className="flex items-center justify-between mb-4">
-          <motion.button onClick={onBack} className="p-2 hover:bg-gray-100 rounded-full transition-colors" whileTap={{ scale: 0.95 }}>
-            <X className="w-6 h-6 text-gray-700" />
+          <motion.button onClick={onBack} className="p-2 hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-900 rounded-full transition-colors" whileTap={{ scale: 0.95 }}>
+            <X className="w-6 h-6 text-gray-700 dark:text-gray-300 dark:text-gray-300" />
           </motion.button>
-          <h1 className="text-lg font-bold text-gray-900">Add Other Item</h1>
+          <h1 className="text-lg font-bold text-gray-900 dark:text-white dark:text-white">Add Other Item</h1>
           <div className="w-10" />
         </div>
 
@@ -285,15 +285,15 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
               <div className="flex flex-col items-center flex-1">
                 <motion.div
                   className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
-                    index === currentStep ? 'bg-blue-600 text-white shadow-lg' : index < currentStep ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-400'
+                    index === currentStep ? 'bg-blue-600 dark:bg-white dark:bg-gray-900 text-white dark:text-black shadow-lg' : index < currentStep ? 'bg-green-500 text-white' : 'bg-gray-200 dark:bg-gray-800 text-gray-400 dark:text-gray-500 dark:text-gray-400'
                   }`}
                   animate={{ scale: index === currentStep ? 1.1 : 1 }}
                 >
                   {index < currentStep ? <Check className="w-5 h-5" /> : <step.icon className="w-5 h-5" />}
                 </motion.div>
-                <span className={`text-xs mt-1 ${index === currentStep ? 'text-blue-600 font-semibold' : 'text-gray-500'}`}>{step.title}</span>
+                <span className={`text-xs mt-1 ${index === currentStep ? 'text-blue-600 dark:text-white font-semibold' : 'text-gray-500 dark:text-gray-400 dark:text-gray-400'}`}>{step.title}</span>
               </div>
-              {index < steps.length - 1 && <div className={`h-1 flex-1 mx-2 rounded ${index < currentStep ? 'bg-green-500' : 'bg-gray-200'}`} />}
+              {index < steps.length - 1 && <div className={`h-1 flex-1 mx-2 rounded ${index < currentStep ? 'bg-green-500' : 'bg-gray-200 dark:bg-gray-800'}`} />}
             </React.Fragment>
           ))}
         </div>
@@ -312,51 +312,51 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
             {currentStep === 0 && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Product Name *</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 dark:text-gray-300 mb-2">Product Name *</label>
                   <input
                     placeholder="Enter product name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-900 dark:bg-gray-900 text-gray-900 dark:text-white dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Description</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Description</label>
                   <textarea
                     placeholder="Enter product description"
                     value={formData.description}
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent min-h-[100px]"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent min-h-[100px]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">SKU</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">SKU</label>
                   <input
                     placeholder="Auto-generated if empty"
                     value={formData.sku}
                     onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Category</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Category</label>
                   <input
                     placeholder="Enter category"
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Supplier</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Supplier</label>
                   <select
                     value={formData.supplier_id}
                     onChange={(e) => setFormData({ ...formData, supplier_id: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   >
                     <option value="none">No Supplier</option>
                     {suppliers.map((supplier) => (
@@ -372,8 +372,8 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                 <div className="bg-blue-50 rounded-xl p-4 mb-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="font-semibold text-gray-900">Complex Pricing</h3>
-                      <p className="text-sm text-gray-600">Track wholesale & selling prices</p>
+                      <h3 className="font-semibold text-gray-900 dark:text-white">Complex Pricing</h3>
+                      <p className="text-sm text-gray-600 dark:text-gray-400">Track wholesale & selling prices</p>
                     </div>
                     <Switch checked={enableComplexPricing} onCheckedChange={setEnableComplexPricing} />
                   </div>
@@ -382,29 +382,29 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                 {enableComplexPricing ? (
                   <>
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Wholesale Price *</label>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Wholesale Price *</label>
                       <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">{getCurrencySymbol()}</span>
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{getCurrencySymbol()}</span>
                         <input
                           type="number"
                           placeholder="0.00"
                           value={wholesalePrice}
                           onChange={(e) => setWholesalePrice(e.target.value)}
-                          className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                          className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">Selling Price *</label>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Selling Price *</label>
                       <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">{getCurrencySymbol()}</span>
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{getCurrencySymbol()}</span>
                         <input
                           type="number"
                           placeholder="0.00"
                           value={sellingPrice}
                           onChange={(e) => setSellingPrice(e.target.value)}
-                          className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                          className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                         />
                       </div>
                     </div>
@@ -412,7 +412,7 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                     {profitMargin > 0 && (
                       <div className="bg-green-50 rounded-xl p-4">
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium text-gray-700">Profit Margin</span>
+                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Profit Margin</span>
                           <span className="text-lg font-bold text-green-600">{profitMargin}%</span>
                         </div>
                       </div>
@@ -420,22 +420,22 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                   </>
                 ) : (
                   <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">Base Price *</label>
+                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Base Price *</label>
                     <div className="relative">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500">{getCurrencySymbol()}</span>
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400">{getCurrencySymbol()}</span>
                       <input
                         type="number"
                         placeholder="0.00"
                         value={formData.base_price}
                         onChange={(e) => setFormData({ ...formData, base_price: e.target.value })}
-                        className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        className="w-full px-4 py-3 pl-8 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                       />
                     </div>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Discount %</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Discount %</label>
                   <input
                     type="number"
                     placeholder="0"
@@ -443,7 +443,7 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                     max="100"
                     value={formData.discount_percentage}
                     onChange={(e) => setFormData({ ...formData, discount_percentage: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   />
                 </div>
 
@@ -451,8 +451,8 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                   <div className="bg-purple-50 rounded-xl p-4">
                     <div className="flex items-center justify-between mb-2">
                       <div>
-                        <h3 className="font-semibold text-gray-900">Standard VAT (15%)</h3>
-                        <p className="text-sm text-gray-600">Apply standard VAT rate</p>
+                        <h3 className="font-semibold text-gray-900 dark:text-white">Standard VAT (15%)</h3>
+                        <p className="text-sm text-gray-600 dark:text-gray-400">Apply standard VAT rate</p>
                       </div>
                       <Switch checked={enableStandardVAT} onCheckedChange={(checked) => { setEnableStandardVAT(checked); if (checked) setEnableCustomVAT(false); }} />
                     </div>
@@ -461,8 +461,8 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                   <div className="bg-purple-50 rounded-xl p-4">
                     <div className="flex items-center justify-between mb-2">
                       <div>
-                        <h3 className="font-semibold text-gray-900">Custom VAT</h3>
-                        <p className="text-sm text-gray-600">Set custom VAT percentage</p>
+                        <h3 className="font-semibold text-gray-900 dark:text-white">Custom VAT</h3>
+                        <p className="text-sm text-gray-600 dark:text-gray-400">Set custom VAT percentage</p>
                       </div>
                       <Switch checked={enableCustomVAT} onCheckedChange={(checked) => { setEnableCustomVAT(checked); if (checked) setEnableStandardVAT(false); }} />
                     </div>
@@ -472,7 +472,7 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                         placeholder="VAT %"
                         value={customVATPercentage}
                         onChange={(e) => setCustomVATPercentage(e.target.value)}
-                        className="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent mt-2"
+                        className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent mt-2"
                       />
                     )}
                   </div>
@@ -482,14 +482,14 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                       <button
                         type="button"
                         onClick={() => setVatType('inclusive')}
-                        className={`flex-1 px-4 py-3 rounded-xl font-medium transition ${vatType === 'inclusive' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                        className={`flex-1 px-4 py-3 rounded-xl font-medium transition ${vatType === 'inclusive' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}
                       >
                         VAT Inclusive
                       </button>
                       <button
                         type="button"
                         onClick={() => setVatType('exclusive')}
-                        className={`flex-1 px-4 py-3 rounded-xl font-medium transition ${vatType === 'exclusive' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                        className={`flex-1 px-4 py-3 rounded-xl font-medium transition ${vatType === 'exclusive' ? 'bg-blue-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}
                       >
                         VAT Exclusive
                       </button>
@@ -502,7 +502,7 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
             {currentStep === 2 && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Product Images</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Product Images</label>
                   <div className="grid grid-cols-3 gap-3 mb-3">
                     {uploadedImages.map((image, index) => (
                       <div key={index} className="relative group">
@@ -518,24 +518,24 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                     ))}
                     
                     {uploadedImages.length < 5 && (
-                      <label className="border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 transition-colors flex flex-col items-center justify-center h-24">
+                      <label className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl cursor-pointer hover:border-blue-400 transition-colors flex flex-col items-center justify-center h-24">
                         <input type="file" multiple accept="image/*" onChange={handleImageUpload} className="hidden" disabled={uploading} />
-                        {uploading ? <div className="text-xs text-gray-500">Uploading...</div> : <><Upload className="w-6 h-6 text-gray-400 mb-1" /><span className="text-xs text-gray-500">Upload</span></>}
+                        {uploading ? <div className="text-xs text-gray-500 dark:text-gray-400">Uploading...</div> : <><Upload className="w-6 h-6 text-gray-400 mb-1" /><span className="text-xs text-gray-500 dark:text-gray-400">Upload</span></>}
                       </label>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500">Upload up to 5 images (max 4MB each)</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Upload up to 5 images (max 4MB each)</p>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">Tags</label>
+                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Tags</label>
                   <div className="flex gap-2 mb-2">
                     <input
                       placeholder="Add a tag"
                       value={newTag}
                       onChange={(e) => setNewTag(e.target.value)}
                       onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addTag())}
-                      className="flex-1 px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      className="flex-1 px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     />
                     <button type="button" onClick={addTag} className="px-4 py-3 rounded-xl bg-blue-600 text-white hover:bg-blue-700">
                       <Plus className="w-4 h-4" />
@@ -564,13 +564,13 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
                   { key: 'is_new', icon: Sparkles, color: 'blue', label: 'New', desc: 'Mark as new arrival' },
                   { key: 'trending', icon: Zap, color: 'purple', label: 'Trending', desc: 'Mark as trending' },
                 ].map(({ key, icon: Icon, color, label, desc }) => (
-                  <div key={key} className="bg-gray-50 rounded-xl p-4">
+                  <div key={key} className="bg-gray-50 dark:bg-gray-900 rounded-xl p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <Icon className={`w-5 h-5 text-${color}-500`} />
                         <div>
-                          <h3 className="font-semibold text-gray-900">{label}</h3>
-                          <p className="text-sm text-gray-600">{desc}</p>
+                          <h3 className="font-semibold text-gray-900 dark:text-white">{label}</h3>
+                          <p className="text-sm text-gray-600 dark:text-gray-400">{desc}</p>
                         </div>
                       </div>
                       <Switch checked={formData[key as keyof typeof formData] as boolean} onCheckedChange={(checked) => setFormData({ ...formData, [key]: checked })} />
@@ -583,10 +583,10 @@ export const MobileOtherItemsAddView: React.FC<MobileOtherItemsAddViewProps> = (
         </AnimatePresence>
       </div>
 
-      <div className="p-4 border-t border-gray-100">
+      <div className="p-4 border-t border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-3">
           {currentStep > 0 && (
-            <button onClick={prevStep} className="px-6 py-3 rounded-xl bg-gray-100 text-gray-700 font-medium hover:bg-gray-200">
+            <button onClick={prevStep} className="px-6 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-200">
               Back
             </button>
           )}

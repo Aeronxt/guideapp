@@ -79,10 +79,22 @@ export function EnhancedCheckoutLinksTable({
             // Check product_type to determine which table to query
             const linkWithType = link as any;
             const productType = linkWithType.product_type || 'clothes';
-            const tableName = productType === 'electronics' ? 'products' : 'clothes';
-            const selectFields = productType === 'electronics'
-              ? 'id, product_name, name, sku, selling_price, base_price, product_images'
-              : 'id, name, sku, price, selling_price, image_url';
+            
+            // Determine table name and select fields based on product type
+            let tableName: string;
+            let selectFields: string;
+            
+            if (productType === 'electronics') {
+              tableName = 'products';
+              selectFields = 'id, product_name, name, sku, selling_price, base_price, product_images';
+            } else if (productType === 'other' || productType === 'otheritems') {
+              tableName = 'otheritems';
+              selectFields = 'id, name, sku, selling_price, base_price, images';
+            } else {
+              // Default to clothes
+              tableName = 'clothes';
+              selectFields = 'id, name, sku, price, selling_price, image_url';
+            }
             
             const { data: product, error: productError } = await supabase
               .from(tableName)
@@ -93,23 +105,40 @@ export function EnhancedCheckoutLinksTable({
             if (!productError && product) {
               // Format product for consistent display
               const productData = product as any;
-              const formattedProduct = productType === 'electronics'
-                ? {
-                    id: productData.id,
-                    name: productData.product_name || productData.name || 'Unnamed Product',
-                    sku: productData.sku || '',
-                    price: productData.selling_price || productData.base_price || 0,
-                    image_url: productData.product_images && productData.product_images.length > 0
-                      ? (typeof productData.product_images[0] === 'string' 
-                          ? productData.product_images[0] 
-                          : productData.product_images[0]?.url || productData.product_images[0]?.image_url)
-                      : null
-                  }
-                : productData;
+              let formattedProduct: any;
+              
+              if (productType === 'electronics') {
+                formattedProduct = {
+                  id: productData.id,
+                  name: productData.product_name || productData.name || 'Unnamed Product',
+                  sku: productData.sku || '',
+                  price: productData.selling_price || productData.base_price || 0,
+                  image_url: productData.product_images && productData.product_images.length > 0
+                    ? (typeof productData.product_images[0] === 'string' 
+                        ? productData.product_images[0] 
+                        : productData.product_images[0]?.url || productData.product_images[0]?.image_url)
+                    : null
+                };
+              } else if (productType === 'other' || productType === 'otheritems') {
+                formattedProduct = {
+                  id: productData.id,
+                  name: productData.name || 'Unnamed Product',
+                  sku: productData.sku || '',
+                  price: productData.selling_price || productData.base_price || 0,
+                  image_url: productData.images && productData.images.length > 0
+                    ? (typeof productData.images[0] === 'string' ? productData.images[0] : null)
+                    : null
+                };
+              } else {
+                // Default to clothes format
+                formattedProduct = productData;
+              }
               
               console.log('Product image URL for', formattedProduct.name, ':', formattedProduct.image_url);
               
               return { ...link, product: formattedProduct };
+            } else if (productError) {
+              console.error(`Error fetching product for checkout link ${link.id}:`, productError);
             }
           }
           return link;

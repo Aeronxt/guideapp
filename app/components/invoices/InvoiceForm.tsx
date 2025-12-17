@@ -8,6 +8,7 @@ import { useCurrency, CURRENCY_OPTIONS } from '@/contexts/CurrencyContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import type { Database } from '@/integrations/supabase/types';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 
 interface InvoiceItem {
   description: string;
@@ -358,6 +359,8 @@ export function InvoiceForm({ onClose, onSuccess }: InvoiceFormProps) {
   const [showProductBrowser, setShowProductBrowser] = useState(false);
   const [showCustomerBrowser, setShowCustomerBrowser] = useState(false);
   const [showCompanyInfo, setShowCompanyInfo] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const successDataRef = useRef<{ invoiceNumber: string } | null>(null);
   const [showCustomFields, setShowCustomFields] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [sendEmailToCustomer, setSendEmailToCustomer] = useState(false);
@@ -924,34 +927,25 @@ export function InvoiceForm({ onClose, onSuccess }: InvoiceFormProps) {
           const emailResult = await emailResponse.json();
 
           if (!emailResponse.ok) {
-            toast({
-              title: "Invoice Created, Email Failed",
-              description: `Invoice ${invoice.invoiceNumber} created but email failed to send: ${emailResult.error?.message || 'Unknown error'}`,
-              variant: "destructive",
-            });
-          } else {
-            toast({
-              title: "Success",
-              description: `Invoice ${invoice.invoiceNumber} created and email sent to ${customerEmail}`,
-            });
+            // Email failed but invoice was created - still show success modal
+            console.error('Email sending failed:', emailResult.error?.message || 'Unknown error');
           }
         } catch (emailError) {
           console.error('Error sending invoice email:', emailError);
-          toast({
-            title: "Invoice Created, Email Failed",
-            description: `Invoice ${invoice.invoiceNumber} created but email failed to send`,
-            variant: "destructive",
-          });
+          // Email failed but invoice was created - still show success modal
         }
-      } else {
-        toast({
-          title: "Invoice Created",
-          description: `Invoice ${invoice.invoiceNumber} has been created successfully`
-        });
       }
 
-      onSuccess();
+      // Store success data in ref so it persists after modal closes
+      successDataRef.current = { invoiceNumber: invoice.invoiceNumber };
+
+      // Close the modal first (hide it)
       onClose();
+      
+      // Show success modal after a small delay to allow modal to close animation
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 300);
     } catch (error) {
       console.error('Error creating invoice:', error);
       toast({
@@ -1985,6 +1979,18 @@ export function InvoiceForm({ onClose, onSuccess }: InvoiceFormProps) {
         onClose={() => setShowCustomerBrowser(false)}
         onSelectCustomer={handleCustomerSelect}
         title="Select Customer for Invoice"
+      />
+      
+      {/* Success Modal */}
+      <SuccessModal
+        isOpen={showSuccessModal}
+        title="Invoice created successfully"
+        description={successDataRef.current ? `Invoice ${successDataRef.current.invoiceNumber} has been created successfully` : 'Invoice has been created successfully'}
+        onClose={() => {
+          setShowSuccessModal(false);
+          successDataRef.current = null;
+          onSuccess();
+        }}
       />
     </div>
   );

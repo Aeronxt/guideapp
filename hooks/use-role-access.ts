@@ -9,6 +9,8 @@ export interface RolePermissions {
   canAccessItems: boolean;
   canAccessTeam: boolean;
   canAccessSettings: boolean;
+  canAccessManageProperty: boolean;
+  canAccessMyProperties: boolean;
 }
 
 export function useRoleAccess(): RolePermissions {
@@ -25,6 +27,8 @@ export function useRoleAccess(): RolePermissions {
       canAccessItems: false,
       canAccessTeam: false,
       canAccessSettings: false,
+      canAccessManageProperty: false,
+      canAccessMyProperties: false,
     };
   }
 
@@ -42,6 +46,9 @@ export function useRoleAccess(): RolePermissions {
     canAccessItems: true,
     canAccessTeam: isOwner || isAdmin,
     canAccessSettings: isOwner || isAdmin,
+    // Allow property pages for all authenticated roles with a brand
+    canAccessManageProperty: true,
+    canAccessMyProperties: true,
   };
 }
 

@@ -13,7 +13,11 @@ import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Tables } from '@/integrations/supabase/types';
 import { useCurrency } from '@/contexts/CurrencyContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { ProductDialog } from '@/app/components/products/ProductDialog';
+import { OtherItemEditDialog } from '@/app/components/otheritems/OtherItemEditDialog';
+import { ElectronicsEditDialog } from '@/app/components/electronics/ElectronicsEditDialog';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -35,14 +39,21 @@ const ItemsClient = () => {
   const [items, setItems] = useState<ClothesItem[]>([]);
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [otherItems, setOtherItems] = useState<OtherItem[]>([]);
-  const [productVariants, setProductVariants] = useState<Record<string, number>>({}); // product_id -> total stock
+  const [productVariants, setProductVariants] = useState<Record<string, number>>({}); // product_id -> total stock (for electronics)
+  const [otherItemsStock, setOtherItemsStock] = useState<Record<string, number>>({}); // product_id -> total stock (for other items)
   const [orders, setOrders] = useState<Order[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isOtherItemDialogOpen, setIsOtherItemDialogOpen] = useState(false);
+  const [isElectronicsDialogOpen, setIsElectronicsDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ClothesItem | null>(null);
+  const [selectedOtherItem, setSelectedOtherItem] = useState<OtherItem | null>(null);
+  const [selectedElectronicsItem, setSelectedElectronicsItem] = useState<ProductItem | null>(null);
+  const [showItemSuccessModal, setShowItemSuccessModal] = useState(false);
+  const [itemSuccessMessage, setItemSuccessMessage] = useState('');
   const [showMobileAddView, setShowMobileAddView] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10);
@@ -56,7 +67,12 @@ const ItemsClient = () => {
 
   const isMobile = useIsMobile();
   const { getCurrencySymbol, formatAmount } = useCurrency();
+  const { theme, getThemeVideoPath } = useTheme();
   const router = useRouter();
+  
+  // Check if theme video is active on mobile
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = isMobile && videoPath && theme !== 'none';
 
   // Simple, reliable data fetching
   const fetchItems = useCallback(async () => {
@@ -150,6 +166,29 @@ const ItemsClient = () => {
           console.error('Other items fetch error:', otherItemsError);
         } else {
           setOtherItems(otherItemsData || []);
+          
+          // Fetch product variations for stock calculation (other items use product_variations table)
+          if (otherItemsData && otherItemsData.length > 0) {
+            const otherItemIds = otherItemsData.map(item => item.id);
+            const { data: variationsData, error: variationsError } = await supabase
+              .from('product_variations' as any)
+              .select('product_id, stock_quantity')
+              .eq('product_type', 'otheritems')
+              .in('product_id', otherItemIds);
+            
+            if (!variationsError && variationsData) {
+              // Calculate total stock per other item
+              const stockMap: Record<string, number> = {};
+              (variationsData as any[]).forEach((variation: any) => {
+                const productId = variation.product_id;
+                if (!stockMap[productId]) {
+                  stockMap[productId] = 0;
+                }
+                stockMap[productId] += Number(variation.stock_quantity) || 0;
+              });
+              setOtherItemsStock(stockMap);
+            }
+          }
         }
       } else {
         console.error('Failed to fetch other items:', otherItemsResult.reason);
@@ -267,9 +306,17 @@ const ItemsClient = () => {
     }
   };
 
-  const handleEdit = (item: ClothesItem) => {
-    setSelectedItem(item);
-    setIsDialogOpen(true);
+  const handleEdit = (item: ClothesItem | OtherItem | ProductItem, productType?: 'clothes' | 'electronics' | 'other') => {
+    if (productType === 'other') {
+      setSelectedOtherItem(item as OtherItem);
+      setIsOtherItemDialogOpen(true);
+    } else if (productType === 'electronics') {
+      setSelectedElectronicsItem(item as ProductItem);
+      setIsElectronicsDialogOpen(true);
+    } else {
+      setSelectedItem(item as ClothesItem);
+      setIsDialogOpen(true);
+    }
   };
 
   const getStockStatus = (item: UnifiedProduct) => {
@@ -308,9 +355,33 @@ const ItemsClient = () => {
         const productItem = item as ProductItem;
         total = productVariants[productItem.id] || 0;
       } else if (item.product_type === 'other') {
-        // For other items, stock is 0 by default (no stock tracking for simple items)
-        // You can add stock tracking logic here if needed in the future
-        total = 0;
+        // For other items, stock can come from multiple sources - calculate total from all sources:
+        // 1. product_variations table (primary source - this is where stock is typically stored)
+        // 2. stock_by_color_size (if present)
+        // 3. custom_variations (if present)
+        const otherItem = item as OtherItem;
+        
+        // Start with stock from product_variations table (this is the main source for other items)
+        total = otherItemsStock[otherItem.id] || 0;
+        
+        // Also add stock from stock_by_color_size if present
+        if (otherItem.stock_by_color_size) {
+          Object.values(otherItem.stock_by_color_size).forEach((colorStock) => {
+            if (typeof colorStock === 'object' && colorStock !== null) {
+              Object.values(colorStock as Record<string, unknown>).forEach((stock) => {
+                total += Number(stock) || 0;
+              });
+            }
+          });
+        }
+        
+        // Also add stock from custom_variations if present
+        const customVariations = otherItem.custom_variations as any[];
+        if (customVariations && Array.isArray(customVariations) && customVariations.length > 0) {
+          customVariations.forEach((variation) => {
+            total += Number(variation.quantity) || 0;
+          });
+        }
       }
     } catch (error) {
       console.error('Error calculating stock for', item.product_type === 'clothes' ? (item as ClothesItem).name : ((item as any).product_name || (item as any).name || 'product'), error);
@@ -389,7 +460,7 @@ const ItemsClient = () => {
             availableCategories={availableCategories}
             selectedProductType={selectedProductType}
             setSelectedProductType={setSelectedProductType}
-            onEdit={handleEdit}
+            onEdit={(item, productType) => handleEdit(item as any, productType)}
             onDelete={handleDelete}
             onAddNew={() => setShowMobileAddView(true)}
             onSuppliers={() => router.push('/suppliers')}
@@ -414,7 +485,37 @@ const ItemsClient = () => {
           onSuccess={() => {
             fetchItems();
             setIsDialogOpen(false);
+            setItemSuccessMessage('Item updated successfully');
+            setTimeout(() => setShowItemSuccessModal(true), 100);
           }}
+        />
+        <OtherItemEditDialog
+          isOpen={isOtherItemDialogOpen}
+          onClose={() => setIsOtherItemDialogOpen(false)}
+          item={selectedOtherItem}
+          onSuccess={() => {
+            fetchItems();
+            setIsOtherItemDialogOpen(false);
+            setItemSuccessMessage('Item updated successfully');
+            setTimeout(() => setShowItemSuccessModal(true), 100);
+          }}
+        />
+        <ElectronicsEditDialog
+          isOpen={isElectronicsDialogOpen}
+          onClose={() => setIsElectronicsDialogOpen(false)}
+          item={selectedElectronicsItem}
+          onSuccess={() => {
+            fetchItems();
+            setIsElectronicsDialogOpen(false);
+            setItemSuccessMessage('Item updated successfully');
+            setTimeout(() => setShowItemSuccessModal(true), 100);
+          }}
+        />
+        <SuccessModal
+          isOpen={showItemSuccessModal}
+          title="Item Updated Successfully"
+          description={itemSuccessMessage}
+          onClose={() => setShowItemSuccessModal(false)}
         />
       </>
     );
@@ -423,7 +524,7 @@ const ItemsClient = () => {
 
   return (
     <AdminLayout>
-      <div className="p-4 sm:p-6 lg:p-8 bg-gray-50 min-h-screen font-sans">
+      <div className={`p-4 sm:p-6 lg:p-8 min-h-screen font-sans ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50'}`}>
         <div className="max-w-7xl mx-auto">
           {/* Clean Header Section */}
           <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6">
@@ -435,7 +536,7 @@ const ItemsClient = () => {
               <Button 
                 variant="outline" 
                 onClick={() => router.push('/suppliers')}
-                className="px-4 py-2 border rounded-full bg-white text-gray-700 hover:bg-gray-100"
+                className="px-4 py-2 rounded-full bg-white text-gray-700 hover:bg-gray-100"
               >
                 <Users className="w-4 h-4 mr-2" />
                 Manage Suppliers
@@ -452,7 +553,7 @@ const ItemsClient = () => {
 
           {/* Stats Cards - Inspired by Customers Page */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
+            <div className="bg-white p-4 rounded-2xl flex-1">
               <div className="flex justify-between items-center">
                 <p className="text-sm text-gray-500">Total Products</p>
                 <div className="flex items-center text-sm text-blue-500">
@@ -464,7 +565,7 @@ const ItemsClient = () => {
               <p className="text-xs text-gray-400 mt-1">All inventory items</p>
             </div>
             
-            <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
+            <div className="bg-white p-4 rounded-2xl flex-1">
               <div className="flex justify-between items-center">
                 <p className="text-sm text-gray-500">In Stock</p>
                 <div className="flex items-center text-sm text-green-500">
@@ -476,7 +577,7 @@ const ItemsClient = () => {
               <p className="text-xs text-gray-400 mt-1">Products available</p>
             </div>
             
-            <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
+            <div className="bg-white p-4 rounded-2xl flex-1">
               <div className="flex justify-between items-center">
                 <p className="text-sm text-gray-500">Low Stock</p>
                 <div className="flex items-center text-sm text-orange-500">
@@ -494,7 +595,7 @@ const ItemsClient = () => {
               <p className="text-xs text-gray-400 mt-1">Needs reorder</p>
             </div>
             
-            <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
+            <div className="bg-white p-4 rounded-2xl flex-1">
               <div className="flex justify-between items-center">
                 <p className="text-sm text-gray-500">Out of Stock</p>
                 <div className="flex items-center text-sm text-red-500">
@@ -508,8 +609,8 @@ const ItemsClient = () => {
           </div>
           
           {/* Product List Section - Inspired by Customers Page */}
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-            <div className="p-4 flex justify-between items-center border-b">
+          <div className="bg-white rounded-2xl overflow-hidden">
+            <div className="p-4 flex justify-between items-center">
               <h2 className="text-lg font-semibold text-gray-800">Product List</h2>
               <div className="flex items-center space-x-2">
                 <div className="relative">
@@ -519,11 +620,11 @@ const ItemsClient = () => {
                     placeholder="Search..." 
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 pr-4 py-1.5 border rounded-full text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" 
+                    className="pl-10 pr-4 py-1.5 rounded-full text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none border-0 outline-none" 
                   />
                 </div>
                 <Select value={selectedProductType} onValueChange={setSelectedProductType}>
-                  <SelectTrigger className="w-[140px] rounded-full text-sm border-gray-300">
+                  <SelectTrigger className="w-[140px] rounded-full text-sm">
                     <SelectValue placeholder="Product Type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -534,7 +635,7 @@ const ItemsClient = () => {
                   </SelectContent>
                 </Select>
                 <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                  <SelectTrigger className="w-[140px] rounded-full text-sm border-gray-300">
+                  <SelectTrigger className="w-[140px] rounded-full text-sm">
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -547,7 +648,7 @@ const ItemsClient = () => {
                 </Select>
                 <button 
                   onClick={fetchItems}
-                  className="flex items-center px-3 py-1.5 border rounded-full bg-white text-gray-600 hover:bg-gray-100 text-sm"
+                  className="flex items-center px-3 py-1.5 rounded-full bg-white text-gray-600 hover:bg-gray-100 text-sm"
                 >
                   <RefreshCw size={14} className="mr-2" />
                   Refresh
@@ -612,7 +713,7 @@ const ItemsClient = () => {
                         ':', productImage);
                       
                       return (
-                        <tr key={item.id} className="bg-white border-b hover:bg-gray-50">
+                        <tr key={item.id} className="bg-white hover:bg-gray-50">
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
                               <div className="w-10 h-10 rounded-lg overflow-hidden bg-gray-100 flex items-center justify-center flex-shrink-0">
@@ -718,8 +819,8 @@ const ItemsClient = () => {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                {item.product_type === 'clothes' && (
-                                  <DropdownMenuItem onClick={() => handleEdit(item as ClothesItem)}>
+                                {(item.product_type === 'clothes' || item.product_type === 'other') && (
+                                  <DropdownMenuItem onClick={() => handleEdit(item as any, item.product_type)}>
                                     <Edit className="mr-2 h-4 w-4" />
                                     Edit Product
                                   </DropdownMenuItem>
@@ -770,7 +871,39 @@ const ItemsClient = () => {
         onSuccess={() => {
           fetchItems();
           setIsDialogOpen(false);
+          setItemSuccessMessage('Item updated successfully');
+          setTimeout(() => setShowItemSuccessModal(true), 100);
         }}
+      />
+      
+      {/* Other Item Edit Dialog */}
+      <OtherItemEditDialog
+        isOpen={isOtherItemDialogOpen}
+        onClose={() => setIsOtherItemDialogOpen(false)}
+        item={selectedOtherItem}
+        onSuccess={() => {
+          fetchItems();
+          setIsOtherItemDialogOpen(false);
+          setItemSuccessMessage('Item updated successfully');
+          setTimeout(() => setShowItemSuccessModal(true), 100);
+        }}
+      />
+      <ElectronicsEditDialog
+        isOpen={isElectronicsDialogOpen}
+        onClose={() => setIsElectronicsDialogOpen(false)}
+        item={selectedElectronicsItem}
+        onSuccess={() => {
+          fetchItems();
+          setIsElectronicsDialogOpen(false);
+          setItemSuccessMessage('Item updated successfully');
+          setTimeout(() => setShowItemSuccessModal(true), 100);
+        }}
+      />
+      <SuccessModal
+        isOpen={showItemSuccessModal}
+        title="Item Updated Successfully"
+        description={itemSuccessMessage}
+        onClose={() => setShowItemSuccessModal(false)}
       />
     </AdminLayout>
   );

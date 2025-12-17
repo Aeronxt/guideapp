@@ -40,6 +40,7 @@ import {
 import { CustomerBrowser } from '@/app/components/customers/CustomerBrowser';
 import { updateCustomerPurchaseTracking } from '@/lib/customer-tracking';
 import { MobileCreateOrder } from '@/app/components/orders/MobileCreateOrder';
+import { OrderCreatedSuccessModal } from '@/app/components/orders/OrderCreatedSuccessModal';
 
 interface ClothingItem {
   id: string;
@@ -603,6 +604,10 @@ export default function CreateOrderClient() {
   const [showCustomerBrowser, setShowCustomerBrowser] = useState(false);
   const [productSearchTerm, setProductSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showOrderSuccessModal, setShowOrderSuccessModal] = useState(false);
+  const [createdOrderCount, setCreatedOrderCount] = useState(0);
+  const [createdOrderCustomerName, setCreatedOrderCustomerName] = useState<string>('');
+  const [createdOrderIds, setCreatedOrderIds] = useState<string[]>([]);
 
   // Product Data
   const [products, setProducts] = useState<ClothingItem[]>([]);
@@ -1181,6 +1186,16 @@ export default function CreateOrderClient() {
         );
       }
 
+      // Store customer name and order IDs before resetting form (for success modal)
+      const customerNameForModal = customerInfo.name;
+      const orderIds = orders.map(order => order.id).filter(Boolean) as string[];
+
+      // Show success modal
+      setCreatedOrderCount(orders.length);
+      setCreatedOrderCustomerName(customerNameForModal);
+      setCreatedOrderIds(orderIds);
+      setShowOrderSuccessModal(true);
+
       // Reset form
       setOrderItems([]);
       setCustomerInfo({
@@ -1197,8 +1212,7 @@ export default function CreateOrderClient() {
       setCouponCode('');
       setDiscount(0);
 
-      // Navigate to orders page
-      router.push('/orders');
+      // Navigate to orders page after modal closes (handled by modal's onClose)
       
     } catch (error) {
       console.error('Error creating order:', error);
@@ -1729,6 +1743,19 @@ export default function CreateOrderClient() {
           onClose={() => setShowCustomerBrowser(false)}
           onSelectCustomer={handleCustomerSelect}
           title="Select Customer for Order"
+        />
+
+        {/* Order Created Success Modal */}
+        <OrderCreatedSuccessModal
+          isOpen={showOrderSuccessModal}
+          orderCount={createdOrderCount}
+          customerName={createdOrderCustomerName || undefined}
+          onClose={() => {
+            setShowOrderSuccessModal(false);
+            setCreatedOrderCustomerName('');
+            setCreatedOrderIds([]);
+            router.push('/orders');
+          }}
         />
       </div>
     </AdminLayout>

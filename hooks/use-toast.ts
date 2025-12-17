@@ -223,12 +223,21 @@ function toast({ ...props }: Toast) {
   const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
 
   // If on iOS, use native alert instead of toast
+  // BUT skip native alerts for success toasts that have success modals (add item complete, create order complete)
   if (isIOSCapacitor()) {
     const title = typeof props.title === 'string' ? props.title : undefined
     const description = typeof props.description === 'string' ? props.description : ''
     
-    // Call async alert without blocking
-    showNativeAlert(title, description, props.variant)
+    // Skip native alert for success toasts that have success slide-up modals
+    // (add item complete and create order complete both have success modals)
+    const isSuccessWithModal = title === 'Success' && 
+      description.includes('created successfully')
+    
+    // Only show native alert if it's not a success toast with a modal
+    if (!isSuccessWithModal) {
+      // Call async alert without blocking
+      showNativeAlert(title, description, props.variant)
+    }
 
     return {
       id: id,

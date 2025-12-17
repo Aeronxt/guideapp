@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { ChevronRight, Package, User, CheckCircle, AlertTriangle, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCurrency } from '@/contexts/CurrencyContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { MobileOrderDetails } from './MobileOrderDetails';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -41,19 +42,20 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const { formatAmount } = useCurrency();
+  const { t } = useLanguage();
 
   const getStatusConfig = (status: string | null | undefined) => {
     const configs = {
-      completed: { color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20", dot: "bg-emerald-500" },
-      delivered: { color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20", dot: "bg-emerald-500" },
-      processing: { color: "bg-blue-500/10 text-blue-700 border-blue-500/20", dot: "bg-blue-500" },
-      shipped: { color: "bg-purple-500/10 text-purple-700 border-purple-500/20", dot: "bg-purple-500" },
-      pending: { color: "bg-amber-500/10 text-amber-700 border-amber-500/20", dot: "bg-amber-500" },
-      pending_payment: { color: "bg-orange-500/10 text-orange-700 border-orange-500/20", dot: "bg-orange-500" },
-      cancelled: { color: "bg-red-500/10 text-red-700 border-red-500/20", dot: "bg-red-500" }
+      completed: { color: "bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 dark:border-emerald-500/30", dot: "bg-emerald-500 dark:bg-emerald-400" },
+      delivered: { color: "bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 dark:border-emerald-500/30", dot: "bg-emerald-500 dark:bg-emerald-400" },
+      processing: { color: "bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 border-blue-500/20 dark:border-blue-500/30", dot: "bg-blue-500 dark:bg-blue-400" },
+      shipped: { color: "bg-purple-500/10 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 border-purple-500/20 dark:border-purple-500/30", dot: "bg-purple-500 dark:bg-purple-400" },
+      pending: { color: "bg-amber-500/10 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-500/20 dark:border-amber-500/30", dot: "bg-amber-500 dark:bg-amber-400" },
+      pending_payment: { color: "bg-orange-500/10 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400 border-orange-500/20 dark:border-orange-500/30", dot: "bg-orange-500 dark:bg-orange-400" },
+      cancelled: { color: "bg-red-500/10 dark:bg-red-500/20 text-red-700 dark:text-red-400 border-red-500/20 dark:border-red-500/30", dot: "bg-red-500 dark:bg-red-400" }
     };
     
-    return configs[status as keyof typeof configs] || { color: "bg-gray-500/10 text-gray-700 border-gray-500/20", dot: "bg-gray-500" };
+    return configs[status as keyof typeof configs] || { color: "bg-gray-500/10 dark:bg-gray-700/30 text-gray-700 dark:text-gray-300 border-gray-500/20 dark:border-gray-600/30", dot: "bg-gray-500 dark:bg-gray-400" };
   };
 
   const statusConfig = getStatusConfig(order.order_status);
@@ -102,7 +104,7 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -20 }}
         whileTap={{ scale: 0.98 }}
-        className="bg-white rounded-2xl p-4 cursor-pointer shadow-sm hover:shadow-md transition-all border border-gray-100"
+        className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl p-4 cursor-pointer transition-all border-0"
         onClick={() => {
           console.log('Mobile order card clicked:', order.id);
           setIsModalOpen(true);
@@ -115,35 +117,35 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
               <Package className="w-4 h-4 text-white" />
             </div>
             <div>
-              <div className="text-xs font-medium text-gray-900 flex items-center gap-2">
+              <div className="text-xs font-medium text-gray-900 dark:text-white flex items-center gap-2">
                 <span>#{order.id?.slice(-8) || 'N/A'}</span>
                 {(order.order_status === 'shipped' || order.order_status === 'delivered' || order.order_status === 'completed') && order.tracking_number && (
-                  <span className="text-[10px] text-gray-400 inline-flex items-center gap-1">
+                  <span className="text-[10px] text-gray-400 dark:text-gray-500 inline-flex items-center gap-1">
                     <Truck className="w-3 h-3" />
                     {order.tracking_number}
                   </span>
                 )}
               </div>
-              <div className="text-xs text-gray-500">
+              <div className="text-xs text-gray-500 dark:text-gray-400">
                 {order.created_at ? new Date(order.created_at).toLocaleDateString('en-US', {
                   day: 'numeric',
                   month: 'short'
-                }) : 'No date'}
+                }) : t('orders.noDate')}
               </div>
-              <div className="text-[10px] text-gray-500 mt-0.5 flex items-center gap-1">
+              <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 flex items-center gap-1">
                 {order.payment_method === 'cash_on_delivery' ? (
                   <span className="inline-flex items-center gap-1">
-                    <span>Awaiting Cash on Delivery</span>
+                    <span>{t('orders.awaitingCashOnDelivery')}</span>
                     <AlertTriangle className="w-3 h-3 text-amber-500" />
                   </span>
                 ) : order.payment_status === 'completed' ? (
                   <>
-                    <span>Paid via</span>
+                    <span>{t('orders.paidVia')}</span>
                     {getPaymentMethodLogo(order.payment_method) ? (
                       <span className="inline-flex items-center gap-1">
                         <img
                           src={getPaymentMethodLogo(order.payment_method)}
-                          alt={order.payment_method || 'payment method'}
+                          alt={order.payment_method || t('orders.paymentMethod')}
                           className="w-4 h-4 object-contain"
                           onError={(e) => {
                             const target = e.target as HTMLImageElement;
@@ -153,16 +155,16 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
                         <CheckCircle className="w-3 h-3 text-emerald-500" />
                       </span>
                     ) : (
-                      <span>{(order.payment_method || 'method').replace('_', ' ')}</span>
+                      <span>{(order.payment_method || t('orders.method')).replace('_', ' ')}</span>
                     )}
                   </>
                 ) : (
                   getPaymentMethodLogo(order.payment_method) && (order.payment_status === 'pending' || order.payment_status === 'pending_payment') ? (
                     <span className="inline-flex items-center gap-1">
-                      <span>Payment initiated by</span>
+                      <span>{t('orders.paymentInitiatedBy')}</span>
                       <img
                         src={getPaymentMethodLogo(order.payment_method)}
-                        alt={order.payment_method || 'payment method'}
+                        alt={order.payment_method || t('orders.paymentMethod')}
                         className="w-4 h-4 object-contain"
                         onError={(e) => {
                           const target = e.target as HTMLImageElement;
@@ -172,7 +174,7 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
                       <AlertTriangle className="w-3 h-3 text-amber-500" />
                     </span>
                   ) : (
-                    <span>Payment: {(order.payment_status || 'pending').replace('_', ' ')}</span>
+                    <span>{t('orders.payment')}: {(order.payment_status || 'pending').replace('_', ' ')}</span>
                   )
                 )}
               </div>
@@ -181,17 +183,17 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
           
           {/* Order Status Pill */}
           <div className={cn(
-            "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border",
+            "flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium",
             pillConfig.color
           )}>
             <div className={cn("w-1.5 h-1.5 rounded-full", pillConfig.dot)}></div>
             {order.order_status === 'shipped' || order.order_status === 'delivered' || order.order_status === 'completed' ? (
               <span className="inline-flex items-center gap-1">
-                <span>Shipped via</span>
+                <span>{t('orders.shippedVia')}</span>
                 {getShippingMethodLogo(order.shipping_method) && (
                   <img
                     src={getShippingMethodLogo(order.shipping_method)}
-                    alt={order.shipping_method || 'shipping method'}
+                    alt={order.shipping_method || t('orders.shippingMethod')}
                     className="w-4 h-4 object-contain"
                     onError={(e) => {
                       const target = e.target as HTMLImageElement;
@@ -209,33 +211,33 @@ export const MobileOrderCard: React.FC<MobileOrderCardProps> = ({
 
         {/* Customer Info */}
         <div className="flex items-center gap-2 mb-3">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 flex items-center justify-center">
-            <span className="text-xs font-semibold text-indigo-600">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 dark:from-blue-900 dark:to-indigo-900 flex items-center justify-center">
+            <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
               {(order.customer_name || 'U').charAt(0).toUpperCase()}
             </span>
           </div>
           <div className="flex-1">
-            <div className="text-sm font-medium text-gray-900">
-              {order.customer_name || 'Guest Customer'}
+            <div className="text-sm font-medium text-gray-900 dark:text-white">
+              {order.customer_name || t('orders.guestCustomer')}
             </div>
-            <div className="text-xs text-gray-500 truncate">
-              {order.product_name || 'No product'}
+            <div className="text-xs text-gray-500 dark:text-gray-400 truncate">
+              {order.product_name || t('orders.noProduct')}
             </div>
           </div>
         </div>
 
         {/* Bottom Row */}
         <div className="flex items-center justify-between pt-3">
-          <div className="flex items-center gap-1 text-xs text-gray-500">
+          <div className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
             <Package className="w-3 h-3" />
-            <span>{order.quantity || 1} {(order.quantity || 1) > 1 ? 'items' : 'item'}</span>
+            <span>{order.quantity || 1} {(order.quantity || 1) > 1 ? t('orders.items') : t('orders.item')}</span>
           </div>
           
           <div className="flex items-center gap-2">
-            <div className="text-lg font-bold text-gray-900">
+            <div className="text-lg font-bold text-gray-900 dark:text-white">
               {formatAmount(order.amount || 0)}
             </div>
-            <ChevronRight className="w-4 h-4 text-gray-400" />
+            <ChevronRight className="w-4 h-4 text-gray-400 dark:text-gray-500" />
           </div>
         </div>
       </motion.div>

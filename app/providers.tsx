@@ -5,20 +5,21 @@ import { Toaster as Sonner } from "@/app/components/ui/sonner";
 import { TooltipProvider } from "@/app/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CurrencyProvider } from "@/contexts/CurrencyContext";
-import { UnifiedAuthProvider, useBrand } from "@/contexts/UnifiedAuthContext";
+import { UnifiedAuthProvider, useAuth } from "@/contexts/UnifiedAuthContext";
 import { NavigationProvider } from "@/contexts/NavigationContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ModalProvider } from "@/contexts/ModalContext";
 import { BottomNavProvider } from "@/contexts/BottomNavContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { useState, Suspense, useEffect } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ClientOnlyHydrationFix } from "./components/ClientOnlyHydrationFix";
 import NavigationLoaderWrapper from "./components/NavigationLoaderWrapper";
 import '@/lib/i18n'; // Initialize i18n
 import { useBiometricLock } from '@/hooks/use-biometric-lock';
-import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { Capacitor } from '@capacitor/core';
 import { BiometricAuthService } from '@/lib/services/biometric-auth-service';
+import { SubscriptionGuard } from './components/SubscriptionGuard';
 
 // Loading fallback component
 function LoadingFallback() {
@@ -27,9 +28,8 @@ function LoadingFallback() {
 
 // Inner component that uses auth data
 function ProvidersInner({ children }: { children: React.ReactNode }) {
-  const brand = useBrand();
+  const { brand, user } = useAuth();
   const { locked } = useBiometricLock();
-  const { user } = useAuth();
 
   // Biometric prompt disabled to prevent conflicts with tab navigation
   // useEffect(() => {
@@ -60,32 +60,36 @@ function ProvidersInner({ children }: { children: React.ReactNode }) {
   // }, [user]);
   
   return (
-    <BottomNavProvider>
-      <NavigationProvider>
-        <LanguageProvider>
-          <CurrencyProvider 
-            brandId={brand?.id} 
-            defaultCurrency={brand?.default_currency || undefined}
-          >
-            <ModalProvider>
-              <TooltipProvider>
-                {children}
-                <Toaster />
-                <Sonner />
-                <NavigationLoaderWrapper />
-                {locked && (
-                  <div className="fixed inset-0 z-[10000] bg-white flex items-center justify-center">
-                    <div className="text-center">
-                      <div className="animate-pulse text-gray-600">Authenticating…</div>
+    <ThemeProvider>
+      <BottomNavProvider>
+        <NavigationProvider>
+          <LanguageProvider>
+            <CurrencyProvider 
+              brandId={brand?.id} 
+              defaultCurrency={brand?.default_currency || undefined}
+            >
+              <ModalProvider>
+                <TooltipProvider>
+                  <SubscriptionGuard>
+                    {children}
+                  </SubscriptionGuard>
+                  <Toaster />
+                  <Sonner />
+                  <NavigationLoaderWrapper />
+                  {locked && (
+                    <div className="fixed inset-0 z-[10000] bg-white flex items-center justify-center">
+                      <div className="text-center">
+                        <div className="animate-pulse text-gray-600">Authenticating…</div>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </TooltipProvider>
-            </ModalProvider>
-          </CurrencyProvider>
-        </LanguageProvider>
-      </NavigationProvider>
-    </BottomNavProvider>
+                  )}
+                </TooltipProvider>
+              </ModalProvider>
+            </CurrencyProvider>
+          </LanguageProvider>
+        </NavigationProvider>
+      </BottomNavProvider>
+    </ThemeProvider>
   );
 }
 

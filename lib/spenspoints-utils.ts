@@ -279,9 +279,90 @@ export async function handlePaymentLinkPaidPoints(
   return results;
 }
 
+/**
+ * Award points when a lounge order is paid
+ * Gets the points_earn value from the loungeaccess table based on lounge_access_id
+ */
+export async function awardPointsForLoungePurchase(
+  userId: string,
+  brandId: string,
+  loungeOrderId: string
+) {
+  try {
+    // Get the lounge order to find the lounge_access_id
+    const { data: loungeOrder, error: orderError } = await supabase
+      .from('loungeorder')
+      .select('lounge_access_id, status')
+      .eq('id', loungeOrderId)
+      .single();
 
+    if (orderError || !loungeOrder) {
+      console.error('Error fetching lounge order:', orderError);
+      return { success: false, message: 'Lounge order not found' };
+    }
 
+    // Check if order is already paid/confirmed to avoid double awarding
+    if (loungeOrder.status === 'paid' || loungeOrder.status === 'confirmed' || loungeOrder.status === 'completed') {
+      // Get the lounge access details to find points_earn
+      if (loungeOrder.lounge_access_id) {
+        const { data: loungeAccess, error: loungeError } = await supabase
+          .from('loungeaccess')
+          .select('points_earn, lounge_name')
+          .eq('id', loungeOrder.lounge_access_id)
+          .single();
 
+        if (loungeError || !loungeAccess) {
+          console.error('Error fetching lounge access:', loungeError);
+          return { success: false, message: 'Lounge access not found' };
+        }
+
+        const pointsToAward = loungeAccess.points_earn || 0;
+
+        if (pointsToAward > 0) {
+          return await awardPoints({
+            userId,
+            brandId,
+            points: pointsToAward,
+            reason: `Lounge purchase: ${loungeAccess.lounge_name}`
+          });
+        } else {
+          return { success: false, message: 'No points to award for this lounge' };
+        }
+      } else {
+        return { success: false, message: 'Lounge access ID not found in order' };
+      }
+    } else {
+      return { success: false, message: 'Lounge order is not paid yet' };
+    }
+  } catch (error) {
+    console.error('Error awarding points for lounge purchase:', error);
+    return { success: false, message: 'Error awarding points for lounge purchase' };
+  }
+}
+
+/**
+ * Check and award points when a lounge order status changes to paid/confirmed
+ * This should be called when the lounge order status is updated
+ */
+export async function handleLoungeOrderPaidPoints(
+  userId: string,
+  brandId: string,
+  loungeOrderId: string,
+  newStatus: string,
+  oldStatus?: string
+) {
+  // Only award points if status changed to paid/confirmed/completed
+  const paidStatuses = ['paid', 'confirmed', 'completed'];
+  const wasPaid = oldStatus && paidStatuses.includes(oldStatus);
+  const isNowPaid = paidStatuses.includes(newStatus);
+
+  // Award points only if it's newly paid (not already paid)
+  if (isNowPaid && !wasPaid) {
+    return await awardPointsForLoungePurchase(userId, brandId, loungeOrderId);
+  }
+
+  return { success: false, message: 'Points already awarded or order not paid' };
+}
 
 
 

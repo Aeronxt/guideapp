@@ -6,6 +6,8 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CURRENCY_OPTIONS, Currency } from '@/contexts/CurrencyContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { ThemeSelector } from '@/app/components/settings/ThemeSelector';
 
 interface MobileGeneralSettingsProps {
   isOpen: boolean;
@@ -27,8 +29,13 @@ export const MobileGeneralSettings: React.FC<MobileGeneralSettingsProps> = ({
   currency,
   onCurrencyChange
 }) => {
+  const { theme, getThemeVideoPath } = useTheme();
   const [selectedCurrency, setSelectedCurrency] = useState<Currency>(currency as Currency);
   const [isUpdating, setIsUpdating] = useState(false);
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
 
   const x = useMotionValue(0);
   const opacity = useTransform(x, [0, 200], [1, 0.5]);
@@ -53,7 +60,7 @@ export const MobileGeneralSettings: React.FC<MobileGeneralSettingsProps> = ({
 
   return (
     <motion.div
-      className="fixed inset-0 top-0 left-0 right-0 bottom-0 bg-gray-50 z-[9999] flex flex-col"
+      className={`fixed inset-0 top-0 left-0 right-0 bottom-0 z-[9999] flex flex-col ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50'}`}
       style={{ 
         fontFamily: 'Aeonik Pro, sans-serif',
         width: '100vw',
@@ -184,6 +191,17 @@ export const MobileGeneralSettings: React.FC<MobileGeneralSettingsProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Appearance / Theme Section */}
+          <div className="bg-white rounded-3xl p-5 shadow-sm">
+            <div className="mb-4">
+              <h3 className="text-base font-semibold text-gray-900 mb-1">Appearance</h3>
+              <p className="text-sm text-gray-500">
+                Customize your dashboard background theme
+              </p>
+            </div>
+            <ThemeSelector />
           </div>
 
           {/* Store Information Section */}

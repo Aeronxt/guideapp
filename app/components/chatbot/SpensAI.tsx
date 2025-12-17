@@ -13,6 +13,7 @@ import { enhancedChatbotService } from './EnhancedChatbotService';
 import AdvancedAgenticChatbot, { ConversationContext, ChatbotResponse } from './AdvancedAgenticChatbot';
 import { memorySystem } from './MemorySystem';
 import { cn } from '@/lib/utils';
+import { supabase } from '@/integrations/supabase/client';
 
 interface SpensAIProps {
   isOpen: boolean;
@@ -43,7 +44,7 @@ export function SpensAI({ isOpen, onClose }: SpensAIProps) {
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [agenticBot, setAgenticBot] = useState<AdvancedAgenticChatbot | null>(null);
   const [sessionStats, setSessionStats] = useState<any>(null);
-  const { user, brand } = useAuth();
+  const { user, brand, profile } = useAuth();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -109,9 +110,73 @@ export function SpensAI({ isOpen, onClose }: SpensAIProps) {
     }
   }, [isOpen, agenticBot]);
 
+  // Subscribe to realtime messages for incoming agent responses
+  useEffect(() => {
+    if (!isOpen || !user || !profile?.brand_id) return;
+
+    console.log('Setting up realtime subscription for messages...');
+    
+    const channel = supabase
+      .channel('realtime_messaging')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'realtime_messaging',
+          filter: `brand_id=eq.${String(profile.brand_id)}`,
+        },
+        (payload) => {
+          console.log('Realtime message update:', payload);
+          
+          // Only process updates for the current user
+          if (payload.new.user_id === String(user.id)) {
+            // Check if this is an agent response (message_text_from_agent was updated)
+            if (payload.new.message_text_from_agent && 
+                (!payload.old || !payload.old.message_text_from_agent)) {
+              
+              // Use functional update to check if message already exists (using row id)
+              setMessages(prev => {
+                const messageExists = prev.some(
+                  msg => msg.id === payload.new.id
+                );
+                
+                if (!messageExists) {
+                  // Add the agent message to the chat
+                  const agentMessage: Message = {
+                    id: payload.new.id,
+                    content: payload.new.message_text_from_agent,
+                    sender: 'ai',
+                    timestamp: new Date(payload.new.updated_at || payload.new.created_at || Date.now())
+                  };
+                  
+                  console.log('Added incoming agent message to chat. Row ID:', payload.new.id);
+                  return [...prev, agentMessage];
+                }
+                
+                return prev;
+              });
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      console.log('Cleaning up realtime subscription...');
+      supabase.removeChannel(channel);
+    };
+  }, [isOpen, user, profile?.brand_id]);
+
   const handleSendMessage = useCallback(async (messageText?: string) => {
     const text = messageText || inputValue.trim();
     if (!text || isLoading) return;
+
+    // Ensure we have user and brand from auth context
+    if (!user || !profile?.brand_id) {
+      console.error('User or brand not available. User:', user, 'Profile:', profile, 'Brand ID:', profile?.brand_id);
+      return;
+    }
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -125,16 +190,57 @@ export function SpensAI({ isOpen, onClose }: SpensAIProps) {
     setIsLoading(true);
     setShowSuggestions(false);
 
+    // Insert user message into database with logged-in user's brand_id and user_id
+    let insertedRowId: string | null = null;
+    try {
+      const messageData = {
+        brand_id: String(profile.brand_id),
+        user_id: String(user.id),
+        message_text_from_user: text,
+        message_text_from_agent: null
+      };
+
+      console.log('Inserting message with data:', messageData);
+
+      const { data: insertedData, error: insertError } = await supabase
+        .from('realtime_messaging')
+        .insert([messageData])
+        .select('id')
+        .single();
+
+      if (insertError) {
+        console.error('Error inserting user message:', insertError);
+        console.error('Error details:', {
+          code: insertError.code,
+          message: insertError.message,
+          details: insertError.details,
+          hint: insertError.hint
+        });
+        console.error('Insert data attempted:', messageData);
+      } else {
+        insertedRowId = insertedData?.id || null;
+        console.log('✅ User message saved to database. Row ID:', insertedRowId);
+      }
+    } catch (error) {
+      console.error('Exception saving user message to database:', error);
+      if (error instanceof Error) {
+        console.error('Error message:', error.message);
+        console.error('Error stack:', error.stack);
+      }
+    }
+
     try {
       let aiMessage: Message;
+      let aiResponseText: string;
 
       if (agenticBot) {
         // Use the advanced agentic chatbot
         const response: ChatbotResponse = await agenticBot.processMessage(text);
+        aiResponseText = response.message;
         
         aiMessage = {
           id: (Date.now() + 1).toString(),
-          content: response.message,
+          content: aiResponseText,
           sender: 'ai',
           timestamp: new Date(),
           memoryReferences: response.memoryReferences,
@@ -156,17 +262,40 @@ export function SpensAI({ isOpen, onClose }: SpensAIProps) {
         }
       } else {
         // Fallback to enhanced chatbot service
-        const response = await enhancedChatbotService.generateResponse(text, brand?.id);
+        const response = await enhancedChatbotService.generateResponse(text, profile?.brand_id);
+        aiResponseText = response;
         
         aiMessage = {
           id: (Date.now() + 1).toString(),
-          content: response,
+          content: aiResponseText,
           sender: 'ai',
           timestamp: new Date()
         };
       }
 
       setMessages(prev => [...prev, aiMessage]);
+
+      // Update database with agent response using the row id
+      if (insertedRowId) {
+        try {
+          const { error: updateError } = await supabase
+            .from('realtime_messaging')
+            .update({
+              message_text_from_agent: aiResponseText
+            })
+            .eq('id', insertedRowId);
+
+          if (updateError) {
+            console.error('Error updating agent message:', updateError);
+          } else {
+            console.log('Agent message saved to database. Row ID:', insertedRowId);
+          }
+        } catch (error) {
+          console.error('Error saving agent message to database:', error);
+        }
+      } else {
+        console.warn('No row ID available to update agent message');
+      }
     } catch (error) {
       console.error('Error generating AI response:', error);
       const errorMessage: Message = {
@@ -176,10 +305,24 @@ export function SpensAI({ isOpen, onClose }: SpensAIProps) {
         timestamp: new Date()
       };
       setMessages(prev => [...prev, errorMessage]);
+
+      // Update database with error message using the row id
+      if (insertedRowId) {
+        try {
+          await supabase
+            .from('realtime_messaging')
+            .update({
+              message_text_from_agent: errorMessage.content
+            })
+            .eq('id', insertedRowId);
+        } catch (dbError) {
+          console.error('Error saving error message to database:', dbError);
+        }
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [inputValue, isLoading, agenticBot, brand?.id]);
+  }, [inputValue, isLoading, agenticBot, profile?.brand_id, user]);
 
   const generateAIResponse = async (query: string, brandId?: string): Promise<string> => {
     const lowerQuery = query.toLowerCase();

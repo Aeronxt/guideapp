@@ -5,12 +5,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ArrowLeft, Check, Copy, Package, CreditCard, Truck, Search, Plus, ChevronDown, Share, Trash2, DollarSign } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 import { CURRENCY_OPTIONS, CURRENCY_SYMBOLS } from '@/contexts/CurrencyContext';
 import { useHapticFeedback } from '@/hooks/use-haptic-feedback';
 import { useOnboarding } from '@/hooks/use-onboarding';
 import { NotificationHelpers } from '@/lib/services/notification-service';
 import { Capacitor } from '@capacitor/core';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 
 interface MobileCreateCheckoutLinkModalProps {
   isOpen: boolean;
@@ -49,12 +51,21 @@ const PAYMENT_METHODS_MAP: Record<string, string> = {
 
 export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: MobileCreateCheckoutLinkModalProps) => {
   const { user, profile, brand } = useAuth();
+  const { t } = useLanguage();
   const { triggerSuccess } = useHapticFeedback();
   const { updateStep } = useOnboarding();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [generatedLink, setGeneratedLink] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const successDataRef = useRef<{ productName: string } | null>(null);
+
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
 
   // Form state
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -220,7 +231,7 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
 
         return {
           id: item.id,
-          name: item.product_name || item.name || 'Unnamed Product',
+          name: item.product_name || item.name || getTranslation('checkoutLink.unnamedProduct', 'Unnamed Product'),
           sku: item.sku || '',
           price: (minPriceMap[item.id] !== undefined ? minPriceMap[item.id] : (item.selling_price || item.base_price || 0)),
           image_url: firstImage,
@@ -249,7 +260,7 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
       setProducts([...clothesProducts, ...electronicsProducts, ...otherItemsProducts]);
     } catch (error) {
       console.error('Error fetching products:', error);
-      toast.error('Failed to fetch products');
+      toast.error(getTranslation('checkoutLink.failedToFetchProducts', 'Failed to fetch products'));
     } finally {
       setLoadingProducts(false);
     }
@@ -282,13 +293,13 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
       setAvailablePaymentMethods(methods);
     } catch (error) {
       console.error('Error fetching payment methods:', error);
-      toast.error('Failed to fetch payment methods');
+      toast.error(getTranslation('checkoutLink.failedToFetchPaymentMethods', 'Failed to fetch payment methods'));
     }
   };
 
   const handleCreateCheckoutLink = async () => {
     if (!selectedProduct || !profile?.brand_id || !user?.id) {
-      toast.error('Missing required information');
+      toast.error(getTranslation('checkoutLink.missingRequiredInformation', 'Missing required information'));
       return;
     }
 
@@ -302,6 +313,7 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
 
       const checkoutLinkData = {
         product_id: selectedProduct.id,
+        product_type: selectedProduct.product_type,
         brand_id: profile.brand_id,
         order_sku: selectedProduct.sku,
         name: selectedProduct.name,
@@ -331,21 +343,28 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
       
       // Trigger haptic feedback for success
       await triggerSuccess();
-      
-      toast.success('Checkout link created successfully!');
 
       // Send local notification
       if (Capacitor.isNativePlatform()) {
         await NotificationHelpers.sendNow(
-          '🎉 Checkout Link Created!',
-          `Your checkout link for "${selectedProduct.name}" is ready to share!`
+          getTranslation('checkoutLink.checkoutLinkCreated', 'Checkout Link Created!'),
+          getTranslation('checkoutLink.checkoutLinkReadyToShare', `Checkout link for ${selectedProduct.name} is ready to share`, { productName: selectedProduct.name })
         );
       }
 
-      setStep(5);
+      // Store success data in ref so it persists after modal closes
+      successDataRef.current = { productName: selectedProduct.name };
+
+      // Close the modal first (hide it)
+      onClose();
+      
+      // Show success modal after a small delay to allow modal to close animation
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 300);
     } catch (error) {
       console.error('Error creating checkout link:', error);
-      toast.error('Failed to create checkout link');
+      toast.error(getTranslation('checkoutLink.failedToCreateCheckoutLink', 'Failed to create checkout link'));
     } finally {
       setLoading(false);
     }
@@ -354,46 +373,46 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
   const handleCopyLink = () => {
     navigator.clipboard.writeText(generatedLink);
     setCopied(true);
-    toast.success('Link copied!');
+    toast.success(getTranslation('checkoutLink.linkCopied', 'Link copied!'));
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShare = async () => {
     const shareData = {
-      title: selectedProduct?.name || 'Checkout Link',
-      text: `Checkout link for ${selectedProduct?.name}`,
+      title: selectedProduct?.name || getTranslation('checkoutLink.checkoutLink', 'Checkout Link'),
+      text: getTranslation('checkoutLink.checkoutLinkFor', `Checkout link for ${selectedProduct?.name || ''}`, { productName: selectedProduct?.name || '' }),
       url: generatedLink
     };
 
     try {
       if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);
-        toast.success('Link shared successfully!');
+        toast.success(getTranslation('checkoutLink.linkSharedSuccessfully', 'Link shared successfully'));
       } else {
         await navigator.clipboard.writeText(generatedLink);
-        toast.success('Link copied to clipboard!');
+        toast.success(getTranslation('checkoutLink.linkCopiedToClipboard', 'Link copied to clipboard'));
       }
     } catch (error) {
       try {
         await navigator.clipboard.writeText(generatedLink);
-        toast.success('Link copied to clipboard!');
+        toast.success(getTranslation('checkoutLink.linkCopiedToClipboard', 'Link copied to clipboard'));
       } catch {
-        toast.error('Unable to share or copy link');
+        toast.error(getTranslation('checkoutLink.unableToShareOrCopyLink', 'Unable to share or copy link'));
       }
     }
   };
 
   const handleNext = () => {
     if (step === 1 && !selectedProduct) {
-      toast.error('Please select a product');
+      toast.error(getTranslation('checkoutLink.pleaseSelectAProduct', 'Please select a product'));
       return;
     }
     if (step === 2 && selectedPaymentMethods.length === 0) {
-      toast.error('Please select at least one payment method');
+      toast.error(getTranslation('checkoutLink.pleaseSelectAtLeastOnePaymentMethod', 'Please select at least one payment method'));
       return;
     }
     if (step === 3 && shippingOptions.length === 0) {
-      toast.error('Please add at least one shipping option');
+      toast.error(getTranslation('checkoutLink.pleaseAddAtLeastOneShippingOption', 'Please add at least one shipping option'));
       return;
     }
     
@@ -445,11 +464,11 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
 
   const getStepTitle = () => {
     switch (step) {
-      case 1: return 'Select product';
-      case 2: return 'Payment methods';
-      case 3: return 'Shipping options';
-      case 4: return 'Review';
-      case 5: return 'Link ready';
+      case 1: return getTranslation('checkoutLink.selectProduct', 'Select Product');
+      case 2: return getTranslation('checkoutLink.paymentMethods', 'Payment Methods');
+      case 3: return getTranslation('checkoutLink.shippingOptions', 'Shipping Options');
+      case 4: return getTranslation('checkoutLink.review', 'Review');
+      case 5: return getTranslation('checkoutLink.linkReady', 'Link Ready');
       default: return '';
     }
   };
@@ -457,6 +476,7 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
   if (!isOpen) return null;
 
   return (
+    <>
     <AnimatePresence>
       <>
         {/* Backdrop */}
@@ -583,36 +603,56 @@ export const MobileCreateCheckoutLinkModal = ({ isOpen, onClose, onSuccess }: Mo
             className="relative z-10 w-full bg-white text-[#0A1F44] py-4 rounded-full font-semibold text-base hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
           >
-            {loading ? 'Creating...' : step === 4 ? 'Create Link' : 'Continue'}
+            {loading ? getTranslation('checkoutLink.creating', 'Creating...') : step === 4 ? getTranslation('checkoutLink.createLink', 'Create Link') : getTranslation('checkoutLink.continue', 'Continue')}
           </button>
         </div>
       )}
         </motion.div>
       </>
     </AnimatePresence>
+    
+    {/* Success Modal */}
+    <SuccessModal
+      isOpen={showSuccessModal}
+      title={getTranslation('checkoutLink.checkoutLinkCreatedSuccessfully', 'Checkout Link Created Successfully')}
+      description={successDataRef.current ? getTranslation('checkoutLink.checkoutLinkReadyToShare', `Checkout link for ${successDataRef.current.productName} is ready to share`, { productName: successDataRef.current.productName }) : getTranslation('checkoutLink.checkoutLinkReadyToShareGeneric', 'Checkout link is ready to share')}
+      onClose={() => {
+        setShowSuccessModal(false);
+        successDataRef.current = null;
+        onSuccess();
+      }}
+    />
+    </>
   );
 };
 
 // Step Components
 
 const Step1SelectProduct = ({ products, selectedProduct, setSelectedProduct, searchTerm, setSearchTerm, loadingProducts, currency }: any) => {
+  const { t } = useLanguage();
   const currencySymbol = CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS] || '$';
+  
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
   
   return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        {selectedProduct ? selectedProduct.name : 'Choose a product'}
+        {selectedProduct ? selectedProduct.name : getTranslation('checkoutLink.chooseAProduct', 'Choose a Product')}
       </h2>
       <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Select the product for checkout
+        {getTranslation('checkoutLink.selectTheProductForCheckout', 'Select the product for checkout')}
       </p>
     </div>
 
     <div className="relative">
       <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40" size={20} />
       <input
-        placeholder="Search products..."
+        placeholder={getTranslation('checkoutLink.searchProducts', 'Search products...')}
         value={searchTerm}
         onChange={(e) => setSearchTerm(e.target.value)}
         className="w-full pl-12 pr-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
@@ -627,7 +667,7 @@ const Step1SelectProduct = ({ products, selectedProduct, setSelectedProduct, sea
     ) : products.length === 0 ? (
       <div className="text-center py-12">
         <Package className="mx-auto text-white/30 mb-3" size={48} />
-        <p className="text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>No products found</p>
+        <p className="text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>{getTranslation('checkoutLink.noProductsFound', 'No products found')}</p>
       </div>
     ) : (
       <div className="space-y-2 max-h-96 overflow-y-auto scrollbar-hide">
@@ -663,7 +703,7 @@ const Step1SelectProduct = ({ products, selectedProduct, setSelectedProduct, sea
                   {product.name}
                 </h3>
                 <p className="text-xs text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                  SKU: {product.sku}
+                  {getTranslation('checkoutLink.sku', 'SKU')}: {product.sku}
                 </p>
                 <p className="text-lg font-bold text-white mt-1" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
                   {currencySymbol}{Number(product.price).toFixed(2)}
@@ -681,21 +721,30 @@ const Step1SelectProduct = ({ products, selectedProduct, setSelectedProduct, sea
   );
 };
 
-const Step2PaymentMethods = ({ availablePaymentMethods, selectedPaymentMethods, togglePaymentMethod }: any) => (
+const Step2PaymentMethods = ({ availablePaymentMethods, selectedPaymentMethods, togglePaymentMethod }: any) => {
+  const { t } = useLanguage();
+  
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        How to pay
+        {getTranslation('checkoutLink.howToPay', 'How to pay?')}
       </h2>
       <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Select payment methods for customers
+        {getTranslation('checkoutLink.selectPaymentMethodsForCustomers', 'Select payment methods for customers')}
       </p>
     </div>
 
     {availablePaymentMethods.length === 0 ? (
       <div className="text-center py-12">
         <CreditCard className="mx-auto text-white/30 mb-3" size={48} />
-        <p className="text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>No payment methods available</p>
+        <p className="text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>{getTranslation('checkoutLink.noPaymentMethodsAvailable', 'No payment methods available')}</p>
       </div>
     ) : (
       <div className="space-y-3">
@@ -726,12 +775,22 @@ const Step2PaymentMethods = ({ availablePaymentMethods, selectedPaymentMethods, 
       </div>
     )}
   </div>
-);
+  );
+};
 
 const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, currentCost, setCurrentCost, addShippingOption, removeShippingOption, remark, setRemark, currency, setCurrency }: any) => {
+  const { t } = useLanguage();
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
   const [currencySearchTerm, setCurrencySearchTerm] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+
+  const currencySymbol = CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS] || '$';
 
   const filteredCurrencies = CURRENCY_OPTIONS.filter(c => 
     c.label.toLowerCase().includes(currencySearchTerm.toLowerCase()) || 
@@ -760,24 +819,24 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
     <div className="space-y-6 pt-8">
       <div className="text-center mb-8">
         <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Shipping & Currency
+          {getTranslation('checkoutLink.shippingAndCurrency', 'Shipping and Currency')}
         </h2>
         <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Select currency and add shipping options
+          {getTranslation('checkoutLink.selectCurrencyAndAddShippingOptions', 'Select currency and add shipping options')}
         </p>
       </div>
 
       {/* Currency Selection */}
       <div className="bg-white/10 rounded-2xl p-4" ref={dropdownRef}>
         <p className="text-white/60 text-sm mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Currency
+          {getTranslation('checkoutLink.currency', 'Currency')}
         </p>
         <button
           onClick={() => setCurrencyDropdownOpen(!currencyDropdownOpen)}
           className="w-full px-4 py-3 bg-white/10 rounded-xl text-white text-base focus:outline-none flex justify-between items-center"
           style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
         >
-          <span>{selectedCurrency ? `${selectedCurrency.symbol} - ${selectedCurrency.label}` : 'Select Currency'}</span>
+          <span>{selectedCurrency ? `${selectedCurrency.symbol} - ${selectedCurrency.label}` : getTranslation('checkoutLink.selectCurrency', 'Select Currency')}</span>
           <ChevronDown className={`w-5 h-5 transition-transform ${currencyDropdownOpen ? 'rotate-180' : ''}`} />
         </button>
 
@@ -792,7 +851,7 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
                 <input
                   type="text"
-                  placeholder="Search currency..."
+                  placeholder={getTranslation('checkoutLink.searchCurrency', 'Search currency...')}
                   value={currencySearchTerm}
                   onChange={(e) => setCurrencySearchTerm(e.target.value)}
                   className="w-full bg-white/10 rounded-lg py-2 pl-9 pr-3 text-white placeholder:text-white/40 text-sm focus:outline-none"
@@ -814,7 +873,7 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
                       {curr.value}
                     </span>
                     <span className="text-white/60 ml-2 text-xs" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                      {curr.label.split(' - ')[1]}
+                      {curr.label.includes(' - ') ? curr.label.split(' - ')[1] : curr.label}
                     </span>
                   </div>
                   <span className="text-white text-lg">{curr.symbol}</span>
@@ -828,11 +887,11 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
     {/* Add New Option */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-sm mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Add Shipping Option
+        {getTranslation('checkoutLink.addShippingOption', 'Add Shipping Option')}
       </p>
       <div className="space-y-3">
         <input
-          placeholder="City / Region"
+          placeholder={getTranslation('checkoutLink.cityRegion', 'City/Region')}
           value={currentCity}
           onChange={(e) => setCurrentCity(e.target.value)}
           className="w-full px-4 py-3 bg-white/10 rounded-xl text-white placeholder:text-white/40 text-base focus:outline-none"
@@ -841,7 +900,7 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
         <div className="flex gap-2">
           <input
             type="number"
-            placeholder="Cost ($)"
+            placeholder={getTranslation('checkoutLink.cost', 'Cost')}
             value={currentCost}
             onChange={(e) => setCurrentCost(e.target.value)}
             className="flex-1 px-4 py-3 bg-white/10 rounded-xl text-white placeholder:text-white/40 text-base focus:outline-none"
@@ -864,7 +923,7 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
     {shippingOptions.length > 0 && (
       <div className="space-y-2">
         <p className="text-sm font-medium text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Added Options ({shippingOptions.length})
+          {getTranslation('checkoutLink.addedOptions', `Added Options (${shippingOptions.length})`, { count: shippingOptions.length })}
         </p>
         {shippingOptions.map((option: any, index: number) => (
           <div
@@ -878,7 +937,7 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
                   {option.city}
                 </p>
                 <p className="text-sm text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                  ${option.cost}
+                  {currencySymbol}{option.cost}
                 </p>
               </div>
             </div>
@@ -896,12 +955,12 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
     {/* Remark */}
     <div>
       <label className="block text-sm font-medium text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Remark (Optional)
+        {getTranslation('checkoutLink.remarkOptional', 'Remark (Optional)')}
       </label>
       <textarea
         value={remark}
         onChange={(e) => setRemark(e.target.value)}
-        placeholder="Special instructions..."
+        placeholder={getTranslation('checkoutLink.specialInstructions', 'Special instructions or notes')}
         rows={3}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none resize-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
@@ -911,21 +970,32 @@ const Step3ShippingOptions = ({ shippingOptions, currentCity, setCurrentCity, cu
   );
 };
 
-const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions, availablePaymentMethods, remark, currency, variantPricing = [], loadingVariantPricing = false }: any) => (
+const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions, availablePaymentMethods, remark, currency, variantPricing = [], loadingVariantPricing = false }: any) => {
+  const { t } = useLanguage();
+  
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+
+  const currencySymbol = CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS] || '$';
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Review
+        {getTranslation('checkoutLink.review', 'Review')}
       </h2>
       <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Verify details before creating
+        {getTranslation('checkoutLink.verifyDetailsBeforeCreating', 'Verify details before creating')}
       </p>
     </div>
 
     {/* Product */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Product
+        {getTranslation('checkoutLink.product', 'Product')}
       </p>
       <div className="flex gap-3">
         {(selectedProduct?.image_url || selectedProduct?.images?.[0]) && (
@@ -940,7 +1010,7 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
             {selectedProduct?.name}
           </p>
           <p className="text-sm text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-            SKU: {selectedProduct?.sku}
+            {getTranslation('checkoutLink.sku', 'SKU')}: {selectedProduct?.sku}
           </p>
           <p className="text-lg font-bold text-white mt-1" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
             {CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS] || '$'}{Number(selectedProduct?.price || 0).toFixed(2)}
@@ -950,20 +1020,20 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
           {selectedProduct?.product_type === 'electronics' && (
             <div className="mt-3">
               <p className="text-xs text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                Pricing options
+                {getTranslation('checkoutLink.pricingOptions', 'Pricing Options')}
               </p>
               {loadingVariantPricing ? (
-                <p className="text-xs text-white/60">Loading...</p>
+                <p className="text-xs text-white/60">{getTranslation('checkoutLink.loading', 'Loading...')}</p>
               ) : variantPricing.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {variantPricing.map((opt: any) => (
                     <span key={opt.key} className="px-2 py-1 rounded-lg bg-white/10 text-xs text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                      {opt.label} · {(CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS] || '$')}{Number(opt.price).toFixed(2)}
+                      {opt.label} · {currencySymbol}{Number(opt.price).toFixed(2)}
                     </span>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-white/60">No variant pricing found</p>
+                <p className="text-xs text-white/60">{getTranslation('checkoutLink.noVariantPricingFound', 'No variant pricing found')}</p>
               )}
             </div>
           )}
@@ -974,7 +1044,7 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
     {/* Payment Methods */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Payment Methods
+        {getTranslation('checkoutLink.paymentMethods', 'Payment Methods')}
       </p>
       <div className="space-y-2">
         {selectedPaymentMethods.map((method: string) => {
@@ -994,12 +1064,12 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
     {/* Currency */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Currency
+        {getTranslation('checkoutLink.currency', 'Currency')}
       </p>
       <div className="flex items-center gap-2">
         <DollarSign className="w-4 h-4 text-white" />
         <span className="text-sm text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          {CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS]} - {CURRENCY_OPTIONS.find(c => c.value === currency)?.label}
+          {currencySymbol} - {CURRENCY_OPTIONS.find(c => c.value === currency)?.label}
         </span>
       </div>
     </div>
@@ -1007,7 +1077,7 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
     {/* Shipping Options */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Shipping Options
+        {getTranslation('checkoutLink.shippingOptions', 'Shipping Options')}
       </p>
       <div className="space-y-2">
         {shippingOptions.map((option: any, index: number) => (
@@ -1016,7 +1086,7 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
               {option.city}
             </span>
             <span className="text-sm font-semibold text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-              {CURRENCY_SYMBOLS[currency as keyof typeof CURRENCY_SYMBOLS]}{option.cost}
+              {currencySymbol}{option.cost}
             </span>
           </div>
         ))}
@@ -1024,7 +1094,7 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
       {remark && (
         <div className="mt-3 pt-3 border-t border-white/10">
           <p className="text-white/60 text-xs mb-1" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-            Remark
+            {getTranslation('checkoutLink.remark', 'Remark')}
           </p>
           <p className="text-sm text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
             {remark}
@@ -1033,9 +1103,19 @@ const Step4Review = ({ selectedProduct, selectedPaymentMethods, shippingOptions,
       )}
     </div>
   </div>
-);
+  );
+};
 
-const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, selectedProduct, handleClose, onSuccess }: any) => (
+const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, selectedProduct, handleClose, onSuccess }: any) => {
+  const { t } = useLanguage();
+  
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <motion.div
@@ -1047,7 +1127,7 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
         <Check className="w-10 h-10 text-white" />
       </motion.div>
       <h2 className="text-3xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Link Ready!
+        {getTranslation('checkoutLink.linkReady', 'Link Ready')}
       </h2>
       <p className="text-white/60" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
         {selectedProduct?.name}
@@ -1057,7 +1137,7 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
     {/* Link Display */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Checkout Link
+        {getTranslation('checkoutLink.checkoutLink', 'Checkout Link')}
       </p>
       <div className="bg-white/5 rounded-xl p-3 mb-3 break-all">
         <p className="text-sm text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
@@ -1072,12 +1152,12 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
         {copied ? (
           <>
             <Check className="w-5 h-5" />
-            Copied!
+            {getTranslation('checkoutLink.copied', 'Copied!')}
           </>
         ) : (
           <>
             <Copy className="w-5 h-5" />
-            Copy Link
+            {getTranslation('checkoutLink.copyLink', 'Copy Link')}
           </>
         )}
       </button>
@@ -1086,7 +1166,7 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
     {/* Share Section */}
     <div className="bg-white/10 rounded-2xl p-4">
       <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Share Checkout Link
+        {getTranslation('checkoutLink.shareCheckoutLink', 'Share Checkout Link')}
       </p>
       <button
         onClick={handleShare}
@@ -1094,7 +1174,7 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       >
         <Share className="w-5 h-5" />
-        Share
+        {getTranslation('checkoutLink.share', 'Share')}
       </button>
     </div>
 
@@ -1108,8 +1188,9 @@ const Step5Success = ({ generatedLink, copied, handleCopyLink, handleShare, sele
         className="w-full bg-white/10 text-white py-4 rounded-full font-semibold hover:bg-white/15 transition-colors"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       >
-        Done
+        {getTranslation('checkoutLink.done', 'Done')}
       </button>
     </div>
   </div>
-);
+  );
+};

@@ -25,8 +25,10 @@ import { cn } from '@/lib/utils';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
+import { motion, AnimatePresence } from 'framer-motion';
 import { ShippingModal } from '@/app/components/shipping/ShippingModal';
 import { BulkUploadModal } from '@/app/components/orders/BulkUploadModal';
 import { MobileFulfillmentFlow } from '@/app/components/orders/MobileFulfillmentFlow';
@@ -44,8 +46,23 @@ type Order = Tables<'orders'> & {
 const OrdersClient = () => {
   const { user, profile } = useAuth();
   const { t } = useLanguage();
+  const isMobile = useIsMobile();
+  const isAndroid = Capacitor.getPlatform() === 'android';
+  const headerOffsetStyle = isAndroid && isMobile ? { paddingTop: '20%' } : {};
+  const { theme, mode, getThemeVideoPath } = useTheme();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  // Check if theme video is active on mobile
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = isMobile && videoPath && theme !== 'none';
+  const isDarkMode = mode === 'dark';
   const [hasFetchedOnce, setHasFetchedOnce] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -89,6 +106,9 @@ const OrdersClient = () => {
   // Mobile fulfillment flow state
   const [mobileFulfillmentOpen, setMobileFulfillmentOpen] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
+  
+  // 3-dot menu modal state
+  const [showMenuModal, setShowMenuModal] = useState(false);
   const [deliveriesViewOpen, setDeliveriesViewOpen] = useState(false);
   const [mobileCreateOrderOpen, setMobileCreateOrderOpen] = useState(false);
   
@@ -115,7 +135,6 @@ const OrdersClient = () => {
   });
   
   const { toast } = useToast();
-  const isMobile = useIsMobile();
   const { formatAmount, getCurrencySymbol } = useCurrency();
   const router = useRouter();
   const [productDetails, setProductDetails] = useState<Record<string, any>>({});
@@ -254,8 +273,8 @@ const OrdersClient = () => {
     } catch (error) {
       console.error('Error fetching orders:', error);
       toast({
-        title: "Error",
-        description: "Failed to fetch orders",
+        title: getTranslation('orders.error', 'Error'),
+        description: getTranslation('orders.failedToFetchOrders', 'Failed to fetch orders'),
         variant: "destructive",
       });
     } finally {
@@ -318,8 +337,8 @@ const OrdersClient = () => {
 
       if (!products || products.length === 0) {
         toast({
-          title: "No Products Found",
-          description: "No products found for your brand to export",
+          title: getTranslation('orders.noProductsFound', 'No Products Found'),
+          description: getTranslation('orders.noProductsFoundForExport', 'No products found for your brand to export'),
           variant: "destructive",
         });
         return;
@@ -556,14 +575,14 @@ const OrdersClient = () => {
       setOrders(orders.filter(order => order.id !== orderId));
       
       toast({
-        title: "Success",
-        description: "Order deleted successfully",
+        title: getTranslation('orders.success', 'Success'),
+        description: getTranslation('orders.orderDeletedSuccessfully', 'Order deleted successfully'),
       });
     } catch (error) {
       console.error('Error deleting order:', error);
       toast({
-        title: "Error",
-        description: "Failed to delete order",
+        title: getTranslation('orders.error', 'Error'),
+        description: getTranslation('orders.failedToDeleteOrder', 'Failed to delete order'),
         variant: "destructive",
       });
     }
@@ -581,8 +600,8 @@ const OrdersClient = () => {
     if (selectedOrders.length === 0) {
       setIsSelectionMode(true);
       toast({
-        title: "Selection Mode",
-        description: "Select orders to fulfill",
+        title: getTranslation('orders.selectionMode', 'Selection Mode'),
+        description: getTranslation('orders.selectOrdersToFulfill', 'Select orders to fulfill'),
       });
     } else {
       setMobileFulfillmentOpen(true);
@@ -843,7 +862,7 @@ const OrdersClient = () => {
         );
       default:
         return (
-          <div className="px-3 py-1 rounded-full text-xs font-medium flex items-center justify-center bg-gray-500/10 text-gray-700 border border-gray-500/20">
+          <div className="px-3 py-1 rounded-full text-xs font-medium flex items-center justify-center bg-gray-500/10 dark:bg-gray-700/30 text-gray-700 dark:text-gray-300 border border-gray-500/20 dark:border-gray-600/30">
             <span className="w-2 h-2 rounded-full mr-2 bg-gray-500"></span>
             Unknown
           </div>
@@ -893,7 +912,7 @@ const OrdersClient = () => {
         );
       default:
         return (
-          <div className="px-3 py-1 rounded-full text-xs font-medium flex items-center justify-center bg-gray-500/10 text-gray-700 border border-gray-500/20">
+          <div className="px-3 py-1 rounded-full text-xs font-medium flex items-center justify-center bg-gray-500/10 dark:bg-gray-700/30 text-gray-700 dark:text-gray-300 border border-gray-500/20 dark:border-gray-600/30">
             <span className="w-2 h-2 rounded-full mr-2 bg-gray-500"></span>
             Unfulfilled
           </div>
@@ -935,165 +954,293 @@ const OrdersClient = () => {
     if (isMobile) {
       return (
         <AdminLayout>
-          <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white">
-            {/* Mobile Header */}
-            <div className="px-6 py-5 flex items-center justify-between sticky top-0 z-10 bg-gray-50">
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">{t('orders.title')}</h1>
-                <p className="text-xs text-gray-500 mt-0.5">{sortedOrders.length} {t('orders.order')}{sortedOrders.length !== 1 ? 's' : ''}</p>
-              </div>
-              <div className="flex items-center space-x-2">
-                {isSelectionMode ? (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleCancelSelection}
-                      className="text-sm font-medium"
-                    >
-                      {t('orders.cancel')}
-                    </Button>
-                    {selectedOrders.length > 0 && (
-                      <Button
-                        size="sm"
-                        onClick={() => setMobileFulfillmentOpen(true)}
-                        className="bg-black text-white hover:bg-gray-800 rounded-full px-4"
-                      >
-                        {t('orders.next')} ({selectedOrders.length})
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="p-2 rounded-full">
-                          <MoreHorizontal className="w-5 h-5 text-gray-700" />
+          <div className={`min-h-screen ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gradient-to-b from-gray-50 to-white')}`}>
+            {hasThemeBackground ? (
+              <div className="sticky top-0 z-10 mx-4 mt-4 mb-4">
+                {/* Mobile Header */}
+                <div className="px-6 pt-6 pb-6 flex items-center justify-between" style={headerOffsetStyle}>
+                  <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('orders.title')}</h1>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    {isSelectionMode ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleCancelSelection}
+                          className="text-sm font-medium"
+                        >
+                          {t('orders.cancel')}
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="rounded-2xl">
-                        <DropdownMenuItem onClick={handleDownloadCSVTemplate}>
-                          <FileText className="w-4 h-4 mr-2" />
-                          {t('orders.getCsvTemplate')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setBulkUploadModalOpen(true)}>
-                          <Upload className="w-4 h-4 mr-2" />
-                          {t('orders.bulkUploadOrders')}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setDeliveriesViewOpen(true)}
-                      className="p-2 relative rounded-full"
-                    >
-                      <Truck className="w-5 h-5 text-gray-700" />
-                      {selectedOrders.length > 0 && (
-                        <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] rounded-full flex items-center justify-center font-semibold">
-                          {selectedOrders.length}
-                        </span>
-                      )}
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => setMobileCreateOrderOpen(true)}
-                      className="bg-blue-600 text-white hover:bg-blue-700 rounded-full px-4 flex items-center gap-2"
-                    >
-                      <span>{t('orders.createOrder')}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </Button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Status Tabs */}
-            <div className="px-6 py-4 overflow-x-auto scrollbar-hide">
-              <div className="flex space-x-2">
-                {["All", "Ready to Ship", "Shipped", "Payment Due", "Awaiting Payment Verification", "Paid"].map((status) => (
-                  <button
-                    key={status}
-                    onClick={() => setActiveTab(status)}
-                    className={cn(
-                      "py-2.5 px-5 text-sm font-semibold rounded-full transition-all whitespace-nowrap",
-                      activeTab === status
-                        ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-indigo-500/30"
-                        : "bg-white text-gray-600 border border-gray-200"
+                        {selectedOrders.length > 0 && (
+                          <Button
+                            size="sm"
+                            onClick={() => setMobileFulfillmentOpen(true)}
+                            className="bg-black text-white hover:bg-gray-800 rounded-full px-4"
+                          >
+                            {t('orders.next')} ({selectedOrders.length})
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
+                          className="p-2 rounded-full"
+                          onClick={() => setShowMenuModal(true)}
+                        >
+                          <MoreHorizontal className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeliveriesViewOpen(true)}
+                          className="p-2 relative rounded-full"
+                        >
+                          <Truck className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                          {selectedOrders.length > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] rounded-full flex items-center justify-center font-semibold">
+                              {selectedOrders.length}
+                            </span>
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setMobileCreateOrderOpen(true)}
+                          className="bg-blue-600 text-white hover:bg-blue-700 rounded-full px-4 flex items-center gap-2"
+                        >
+                          <span>{t('orders.createOrder')}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </Button>
+                      </>
                     )}
+                  </div>
+                </div>
+
+                {/* Status Tabs */}
+                <div className="px-6 py-4 overflow-x-auto scrollbar-hide">
+                  <div className="flex space-x-2">
+                    {[
+                      { key: "All", label: t('orders.all') },
+                      { key: "Ready to Ship", label: t('orders.readyToShip') },
+                      { key: "Shipped", label: t('orders.shipped') },
+                      { key: "Payment Due", label: t('orders.paymentDue') },
+                      { key: "Awaiting Payment Verification", label: t('orders.awaitingPaymentVerification') },
+                      { key: "Paid", label: t('orders.paid') }
+                    ].map(({ key, label }) => (
+                      <button
+                        key={key}
+                        onClick={() => setActiveTab(key)}
+                        className={cn(
+                          "py-2.5 px-5 text-sm font-semibold rounded-full transition-all whitespace-nowrap",
+                          activeTab === key
+                            ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-indigo-500/30"
+                            : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Search & Sort Bar */}
+                <div className="px-6 pb-5 flex gap-2">
+                  <div className="relative flex-1">
+                    <div className="relative">
+                      <Search className="w-5 h-5 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 z-10" />
+                      <Input
+                        placeholder={t('orders.searchOrders')}
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="pl-11 pr-4 bg-white dark:bg-gray-800 rounded-2xl h-11 focus:ring-2 focus:ring-indigo-500/20 border-0"
+                      />
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSortDialogOpen(true)}
+                    className="h-11 px-4 rounded-2xl border-0"
                   >
-                    {status}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    <ArrowUpDown className="w-4 h-4" />
+                  </Button>
+                </div>
 
-            {/* Search & Sort Bar */}
-            <div className="px-6 pb-5 flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                <Input
-                  placeholder={t('orders.searchOrders')}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-11 bg-white border border-gray-200 rounded-2xl h-11 focus:ring-2 focus:ring-indigo-500/20"
-                />
+                {/* Ship Order Button */}
+                <div className="px-6 pb-6">
+                  <Button
+                    onClick={handleShipOrder}
+                    className="w-full h-12 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 font-semibold"
+                  >
+                    <Truck className="w-4 h-4 mr-2" />
+                    {t('orders.shipOrder')}
+                  </Button>
+                </div>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSortDialogOpen(true)}
-                className="h-11 px-4 rounded-2xl border-gray-200"
-              >
-                <ArrowUpDown className="w-4 h-4" />
-              </Button>
-            </div>
+            ) : (
+              <>
+                {/* Mobile Header */}
+                <div className="px-6 pt-1 pb-6 flex items-center justify-between sticky top-0 z-10" style={headerOffsetStyle}>
+                  <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('orders.title')}</h1>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    {isSelectionMode ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleCancelSelection}
+                          className="text-sm font-medium"
+                        >
+                          {getTranslation('orders.cancel', 'Cancel')}
+                        </Button>
+                        {selectedOrders.length > 0 && (
+                          <Button
+                            size="sm"
+                            onClick={() => setMobileFulfillmentOpen(true)}
+                            className="bg-black text-white hover:bg-gray-800 rounded-full px-4"
+                          >
+                            {getTranslation('orders.next', 'Next')} ({selectedOrders.length})
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
+                          className="p-2 rounded-full"
+                          onClick={() => setShowMenuModal(true)}
+                        >
+                          <MoreHorizontal className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeliveriesViewOpen(true)}
+                          className="p-2 relative rounded-full"
+                        >
+                          <Truck className="w-5 h-5 text-gray-700 dark:text-gray-300" />
+                          {selectedOrders.length > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] rounded-full flex items-center justify-center font-semibold">
+                              {selectedOrders.length}
+                            </span>
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setMobileCreateOrderOpen(true)}
+                          className="bg-blue-600 text-white hover:bg-blue-700 rounded-full px-4 flex items-center gap-2"
+                        >
+                          <span>{getTranslation('orders.createOrder', 'Create Order')}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-            {/* Ship Order Button */}
-            <div className="px-6 pb-4">
-              <Button
-                onClick={handleShipOrder}
-                className="w-full h-12 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 shadow-lg shadow-indigo-500/30 font-semibold"
-              >
-                <Truck className="w-4 h-4 mr-2" />
-                {t('orders.shipOrder')}
-              </Button>
-            </div>
+                {/* Status Tabs */}
+                <div className="px-6 py-4 overflow-x-auto scrollbar-hide">
+                  <div className="flex space-x-2">
+                    {[
+                      { key: "All", label: getTranslation('orders.all', 'All') },
+                      { key: "Ready to Ship", label: getTranslation('orders.readyToShip', 'Ready to Ship') },
+                      { key: "Shipped", label: getTranslation('orders.shipped', 'Shipped') },
+                      { key: "Payment Due", label: getTranslation('orders.paymentDue', 'Payment Due') },
+                      { key: "Awaiting Payment Verification", label: getTranslation('orders.awaitingPaymentVerification', 'Awaiting Payment Verification') },
+                      { key: "Paid", label: getTranslation('orders.paid', 'Paid') }
+                    ].map(({ key, label }) => (
+                      <button
+                        key={key}
+                        onClick={() => setActiveTab(key)}
+                        className={cn(
+                          "py-2.5 px-5 text-sm font-semibold rounded-full transition-all whitespace-nowrap",
+                          activeTab === key
+                            ? "bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-lg shadow-indigo-500/30"
+                            : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Search & Sort Bar */}
+                <div className="px-6 pb-5 flex gap-2">
+                  <div className="relative flex-1">
+                    <div className="relative">
+                      <Search className="w-5 h-5 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 z-10" />
+                      <Input
+                        placeholder={getTranslation('orders.searchOrders', 'Search orders...')}
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="pl-11 pr-4 bg-white dark:bg-gray-800 rounded-2xl h-11 focus:ring-2 focus:ring-indigo-500/20 border-0"
+                      />
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSortDialogOpen(true)}
+                    className="h-11 px-4 rounded-2xl border-0"
+                  >
+                    <ArrowUpDown className="w-4 h-4" />
+                  </Button>
+                </div>
+
+                {/* Ship Order Button */}
+                <div className="px-6 pb-4">
+                  <Button
+                    onClick={handleShipOrder}
+                    className="w-full h-12 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white hover:from-indigo-600 hover:to-purple-700 font-semibold"
+                  >
+                    <Truck className="w-4 h-4 mr-2" />
+                    {getTranslation('orders.shipOrder', 'Ship Order')}
+                  </Button>
+                </div>
+              </>
+            )}
 
             {/* Orders List */}
             <div className="px-6 space-y-3 pb-24">
               {loading ? (
                 // Loading skeleton
                 Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="bg-white rounded-2xl p-4 border border-gray-100 animate-pulse">
+                  <div key={i} className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl p-4 border-0 animate-pulse">
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="w-8 h-8 rounded-full bg-gray-200"></div>
+                      <div className="w-8 h-8 rounded-full bg-gray-200 dark:bg-gray-700"></div>
                       <div className="flex-1">
-                        <div className="h-3 bg-gray-200 rounded w-20 mb-1.5"></div>
-                        <div className="h-2.5 bg-gray-200 rounded w-16"></div>
+                        <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-20 mb-1.5"></div>
+                        <div className="h-2.5 bg-gray-200 dark:bg-gray-700 rounded w-16"></div>
                       </div>
-                      <div className="h-6 bg-gray-200 rounded-full w-20"></div>
+                      <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded-full w-20"></div>
                     </div>
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-full bg-gray-200"></div>
+                      <div className="w-7 h-7 rounded-full bg-gray-200 dark:bg-gray-700"></div>
                       <div className="flex-1">
-                        <div className="h-3 bg-gray-200 rounded w-24 mb-1.5"></div>
-                        <div className="h-2.5 bg-gray-200 rounded w-32"></div>
+                        <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-24 mb-1.5"></div>
+                        <div className="h-2.5 bg-gray-200 dark:bg-gray-700 rounded w-32"></div>
                       </div>
                     </div>
                     <div className="flex items-center justify-between pt-3">
-                      <div className="h-2.5 bg-gray-200 rounded w-16"></div>
-                      <div className="h-4 bg-gray-200 rounded w-20"></div>
+                      <div className="h-2.5 bg-gray-200 dark:bg-gray-700 rounded w-16"></div>
+                      <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-20"></div>
                     </div>
                   </div>
                 ))
               ) : sortedOrders.length === 0 ? (
                 <div className="text-center py-16">
-                  <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4">
-                    <Package className="w-8 h-8 text-gray-400" />
+                  <div className="w-16 h-16 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center mx-auto mb-4">
+                    <Package className="w-8 h-8 text-gray-600 dark:text-gray-300" />
                   </div>
-                  <p className="text-gray-900 font-medium mb-1">{t('orders.noOrdersYet')}</p>
-                  <p className="text-sm text-gray-500">{t('orders.ordersWillAppearHere')}</p>
+                  <p className="text-gray-900 dark:text-white font-medium mb-1">{getTranslation('orders.noOrdersYet', 'No orders yet')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{getTranslation('orders.ordersWillAppearHere', 'Orders will appear here')}</p>
                 </div>
               ) : isSelectionMode ? (
                 sortedOrders.map((order, index) => (
@@ -1102,10 +1249,10 @@ const OrdersClient = () => {
                     onClick={() => handleSelectOrder(order.id, !selectedOrders.includes(order.id))}
                     style={{ animationDelay: `${index * 50}ms` }}
                     className={cn(
-                      "relative bg-white rounded-2xl border-2 p-4 transition-all cursor-pointer animate-in fade-in slide-in-from-bottom-2",
+                      "relative backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-2xl border-0 p-4 transition-all cursor-pointer animate-in fade-in slide-in-from-bottom-2",
                       selectedOrders.includes(order.id)
-                        ? "border-indigo-500 shadow-lg shadow-indigo-500/10 bg-gradient-to-br from-indigo-50/50 to-purple-50/50"
-                        : "border-gray-200 hover:border-gray-300"
+                        ? "bg-gradient-to-br from-indigo-50/70 to-purple-50/70"
+                        : ""
                     )}
                   >
                     <div className="absolute top-4 right-4">
@@ -1113,7 +1260,7 @@ const OrdersClient = () => {
                         "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all",
                         selectedOrders.includes(order.id)
                           ? "bg-gradient-to-br from-indigo-500 to-purple-600 border-indigo-500 scale-110"
-                          : "border-gray-300 bg-white"
+                          : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800"
                       )}>
                         {selectedOrders.includes(order.id) && (
                           <CheckCircle className="w-4 h-4 text-white" />
@@ -1122,22 +1269,22 @@ const OrdersClient = () => {
                     </div>
                     <div className="pr-10">
                       <div className="flex items-center gap-2 mb-3">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 flex items-center justify-center">
-                          <span className="text-xs font-semibold text-indigo-600">
+                        <div className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                          <span className="text-xs font-semibold text-gray-600 dark:text-gray-300">
                             {(order.customer_name || 'U').charAt(0).toUpperCase()}
                           </span>
                         </div>
-                        <div className="font-semibold text-gray-900 truncate">{order.customer_name}</div>
+                        <div className="font-semibold text-gray-900 dark:text-white truncate">{order.customer_name}</div>
                       </div>
-                      <div className="text-sm text-gray-600 mb-3 truncate">{order.product_name}</div>
+                      <div className="text-sm text-gray-600 dark:text-gray-300 mb-3 truncate">{order.product_name}</div>
                       <div className="flex items-center justify-between pt-3">
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-gray-500 dark:text-gray-400">
                           {order.created_at ? new Date(order.created_at).toLocaleDateString('en-US', { 
                             month: 'short', 
                             day: 'numeric'
                           }) : 'N/A'}
                         </div>
-                        <div className="font-bold text-gray-900">{formatAmount(order.amount || 0)}</div>
+                        <div className="font-bold text-gray-900 dark:text-white">{formatAmount(order.amount || 0)}</div>
                       </div>
                     </div>
                   </div>
@@ -1166,7 +1313,7 @@ const OrdersClient = () => {
     // Desktop UI
     return (
       <AdminLayout>
-        <div className="p-4 sm:p-6 lg:p-8 font-sans min-h-screen bg-gray-50">
+        <div className={`p-4 sm:p-6 lg:p-8 font-sans min-h-screen ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}`}>
           <div className="max-w-7xl mx-auto">
         
             {/* Header Section */}
@@ -1187,7 +1334,7 @@ const OrdersClient = () => {
                 </div>
                 <button 
                   onClick={handleExportProducts}
-                  className="flex items-center px-4 py-2 border rounded-full bg-white text-gray-700 hover:bg-gray-100"
+                  className="flex items-center px-4 py-2 border rounded-full bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
                 >
                   <Download size={16} className="mr-2" />
                   {t('orders.generateReport')}
@@ -1206,7 +1353,7 @@ const OrdersClient = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm text-gray-500">{t('orders.totalOrders')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('orders.totalOrders')}</p>
                   <div className={`flex items-center text-sm ${getTrendStyling(trends.total).textColor}`}>
                     {React.createElement(getTrendStyling(trends.total).icon, { size: 16, className: "mr-1" })}
                     <span>{getTrendStyling(trends.total).value}%</span>
@@ -1218,7 +1365,7 @@ const OrdersClient = () => {
 
               <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm text-gray-500">{t('orders.orderItems')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('orders.orderItems')}</p>
                   <div className={`flex items-center text-sm ${getTrendStyling(trends.itemsOverTime).textColor}`}>
                     {React.createElement(getTrendStyling(trends.itemsOverTime).icon, { size: 16, className: "mr-1" })}
                     <span>{getTrendStyling(trends.itemsOverTime).value}%</span>
@@ -1230,7 +1377,7 @@ const OrdersClient = () => {
 
               <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm text-gray-500">{t('orders.returns')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('orders.returns')}</p>
                   <div className={`flex items-center text-sm ${getTrendStyling(trends.returns).textColor}`}>
                     {React.createElement(getTrendStyling(trends.returns).icon, { size: 16, className: "mr-1" })}
                     <span>{getTrendStyling(trends.returns).value}%</span>
@@ -1242,7 +1389,7 @@ const OrdersClient = () => {
 
               <div className="bg-white p-4 rounded-2xl shadow-sm flex-1">
                 <div className="flex justify-between items-center">
-                  <p className="text-sm text-gray-500">{t('orders.fulfilledOrders')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('orders.fulfilledOrders')}</p>
                   <div className={`flex items-center text-sm ${getTrendStyling(trends.fulfilled).textColor}`}>
                     {React.createElement(getTrendStyling(trends.fulfilled).icon, { size: 16, className: "mr-1" })}
                     <span>{getTrendStyling(trends.fulfilled).value}%</span>
@@ -1265,19 +1412,19 @@ const OrdersClient = () => {
                       placeholder={t('orders.search')} 
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      className="pl-10 pr-4 py-1.5 border rounded-full text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" 
+                      className="pl-10 pr-4 py-1.5 rounded-full text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" 
                     />
                   </div>
                   <button 
                     onClick={() => setFilterDialogOpen(true)}
-                    className="flex items-center px-3 py-1.5 border rounded-full bg-white text-gray-600 hover:bg-gray-100 text-sm"
+                    className="flex items-center px-3 py-1.5 rounded-full bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 text-sm"
                   >
                     <Filter size={14} className="mr-2" />
                     {t('orders.filter')}
                   </button>
                   <button 
                     onClick={() => setSortDialogOpen(true)}
-                    className="flex items-center px-3 py-1.5 border rounded-full bg-white text-gray-600 hover:bg-gray-100 text-sm"
+                    className="flex items-center px-3 py-1.5 rounded-full bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 text-sm"
                   >
                     <ArrowUpDown size={14} className="mr-2" />
                     {t('orders.sortBy')}
@@ -1290,15 +1437,15 @@ const OrdersClient = () => {
             {loading ? (
               <div className="text-center py-10">
                 <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-                <p className="mt-4 text-gray-500">{t('orders.loadingOrders')}</p>
+                <p className="mt-4 text-gray-500 dark:text-gray-400">{t('orders.loadingOrders')}</p>
               </div>
             ) : sortedOrders.length === 0 ? (
-              <div className="text-center py-10 text-gray-500">
+              <div className="text-center py-10 text-gray-500 dark:text-gray-400">
                 {t('orders.noOrdersFound')}
               </div>
             ) : (
-              <table className="w-full text-sm text-left text-gray-500">
-                <thead className="bg-gray-50 text-xs text-gray-700 uppercase">
+              <table className="w-full text-sm text-left text-gray-500 dark:text-gray-400">
+                <thead className="bg-gray-50 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300 uppercase">
                   <tr>
                     <th scope="col" className="p-4">
                       <input 
@@ -1330,10 +1477,10 @@ const OrdersClient = () => {
                           onChange={() => handleSelectOrder(order.id, !selectedOrders.includes(order.id))}
                         />
                       </td>
-                      <td className="px-6 py-4 font-medium text-gray-900 whitespace-nowrap">
+                      <td className="px-6 py-4 font-medium text-gray-900 dark:text-white whitespace-nowrap">
                         #{order.id.substring(0, 8)}
                       </td>
-                      <td className="px-6 py-4 text-gray-600">
+                      <td className="px-6 py-4 text-gray-600 dark:text-gray-400">
                         {order.created_at ? new Date(order.created_at).toLocaleDateString('en-US', { 
                           month: 'short', 
                           day: 'numeric', 
@@ -1415,9 +1562,9 @@ const OrdersClient = () => {
         <Dialog open={fulfillDialogOpen} onOpenChange={setFulfillDialogOpen}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle className="text-xl font-semibold">Fulfill Order</DialogTitle>
+              <DialogTitle className="text-xl font-semibold">{getTranslation('orders.fulfillOrder', 'Fulfill Order')}</DialogTitle>
               <DialogDescription className="text-gray-600">
-                Update the fulfillment status for this order
+                {getTranslation('orders.updateFulfillmentStatus', 'Update the fulfillment status for this order')}
               </DialogDescription>
             </DialogHeader>
             {fulfillOrder && (
@@ -1427,7 +1574,7 @@ const OrdersClient = () => {
                   <div className="flex justify-between items-start mb-2">
                     <div>
                       <div className="font-medium text-gray-900">
-                        Order #{fulfillOrder.tracking_number || 'N/A'}
+                        {getTranslation('orders.order', 'Order')} #{fulfillOrder.tracking_number || getTranslation('orders.nA', 'N/A')}
                       </div>
                       <div className="text-sm text-gray-600">
                         {fulfillOrder.customer_name}
@@ -1435,7 +1582,7 @@ const OrdersClient = () => {
                     </div>
                     <div className="text-right">
                       <div className="font-medium">{formatAmount(fulfillOrder.amount || 0)}</div>
-                      <div className="text-sm text-gray-600">{fulfillOrder.quantity || 1} items</div>
+                      <div className="text-sm text-gray-600">{fulfillOrder.quantity || 1} {getTranslation('orders.items', 'items')}</div>
                     </div>
                   </div>
                   <div className="text-sm text-gray-600">
@@ -1445,13 +1592,13 @@ const OrdersClient = () => {
 
                 {/* Status Selection */}
                 <div className="space-y-4">
-                  <Label className="text-sm font-medium text-gray-900">Select fulfillment status</Label>
+                  <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.selectFulfillmentStatus', 'Select fulfillment status')}</Label>
                   <div className="space-y-3">
                     {[
-                      { value: 'processing', label: 'Processing', description: 'Order is being prepared' },
-                      { value: 'shipped', label: 'Shipped', description: 'Order has been dispatched' },
-                      { value: 'completed', label: 'Completed', description: 'Order has been delivered' },
-                      { value: 'cancelled', label: 'Cancelled', description: 'Order has been cancelled' }
+                      { value: 'processing', label: getTranslation('orders.processing', 'Processing'), description: getTranslation('orders.orderBeingPrepared', 'Order is being prepared') },
+                      { value: 'shipped', label: getTranslation('orders.shipped', 'Shipped'), description: getTranslation('orders.orderDispatched', 'Order has been dispatched') },
+                      { value: 'completed', label: getTranslation('orders.completed', 'Completed'), description: getTranslation('orders.orderDelivered', 'Order has been delivered') },
+                      { value: 'cancelled', label: getTranslation('orders.cancelled', 'Cancelled'), description: getTranslation('orders.orderCancelled', 'Order has been cancelled') }
                     ].map((status) => (
                       <div
                         key={status.value}
@@ -1485,12 +1632,12 @@ const OrdersClient = () => {
                 {/* Tracking Number Input */}
                 <div className="space-y-2">
                   <Label htmlFor="tracking-number" className="text-sm font-medium text-gray-900">
-                    Tracking Number (Optional)
+                    {getTranslation('orders.trackingNumberOptional', 'Tracking Number (Optional)')}
                   </Label>
                   <Input
                     id="tracking-number"
                     type="text"
-                    placeholder="Enter tracking number"
+                    placeholder={getTranslation('orders.enterTrackingNumber', 'Enter tracking number')}
                     value={trackingNumber}
                     onChange={(e) => setTrackingNumber(e.target.value)}
                     className="w-full"
@@ -1504,14 +1651,14 @@ const OrdersClient = () => {
                     className="flex-1"
                     onClick={() => setFulfillDialogOpen(false)}
                   >
-                    Cancel
+                    {getTranslation('orders.cancel', 'Cancel')}
                   </Button>
                   <Button 
                     className="flex-1"
                     onClick={handleFulfillOrder}
                     disabled={!selectedStatus}
                   >
-                    Update Status
+                    {getTranslation('orders.updateStatus', 'Update Status')}
                   </Button>
                 </div>
               </div>
@@ -1523,9 +1670,9 @@ const OrdersClient = () => {
         <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
           <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-xl font-semibold">Order Details</DialogTitle>
+              <DialogTitle className="text-xl font-semibold">{getTranslation('orders.orderDetails', 'Order Details')}</DialogTitle>
               <DialogDescription className="text-gray-600">
-                View and manage order information
+                {getTranslation('orders.viewAndManageOrderInformation', 'View and manage order information')}
               </DialogDescription>
             </DialogHeader>
             {selectedOrder && (
@@ -1534,24 +1681,24 @@ const OrdersClient = () => {
                   {/* Customer Information */}
                   <Card className="rounded-xl">
                     <CardHeader>
-                      <CardTitle className="text-sm text-gray-500">Customer Information</CardTitle>
+                      <CardTitle className="text-sm text-gray-500">{getTranslation('orders.customerInformation', 'Customer Information')}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <div>
-                        <Label className="text-xs text-gray-400">Name</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.name', 'Name')}</Label>
                         <div className="font-medium">{selectedOrder.customer_name}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Email</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.email', 'Email')}</Label>
                         <div className="text-sm text-gray-600">{selectedOrder.customer_email}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Phone</Label>
-                        <div className="text-sm text-gray-600">{selectedOrder.phone_number || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.phone', 'Phone')}</Label>
+                        <div className="text-sm text-gray-600">{selectedOrder.phone_number || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Address</Label>
-                        <div className="text-sm text-gray-600">{selectedOrder.address || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.address', 'Address')}</Label>
+                        <div className="text-sm text-gray-600">{selectedOrder.address || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                     </CardContent>
                   </Card>
@@ -1559,27 +1706,27 @@ const OrdersClient = () => {
                   {/* Order Information */}
                   <Card className="rounded-xl">
                     <CardHeader>
-                      <CardTitle className="text-sm text-gray-500">Order Information</CardTitle>
+                      <CardTitle className="text-sm text-gray-500">{getTranslation('orders.orderInformation', 'Order Information')}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       <div>
-                        <Label className="text-xs text-gray-400">Order ID</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.orderId', 'Order ID')}</Label>
                         <div className="font-medium">{selectedOrder.id.slice(0, 8)}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Date</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.date', 'Date')}</Label>
                         <div className="text-sm">
-                          {selectedOrder.created_at ? new Date(selectedOrder.created_at).toLocaleDateString() : 'N/A'}
+                          {selectedOrder.created_at ? new Date(selectedOrder.created_at).toLocaleDateString() : getTranslation('orders.nA', 'N/A')}
                         </div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Payment Status</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.paymentStatus', 'Payment Status')}</Label>
                         <div className="mt-1">
                           {getPaymentStatusBadge(selectedOrder.payment_status)}
                         </div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Fulfillment Status</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.fulfillmentStatus', 'Fulfillment Status')}</Label>
                         <div className="mt-1">
                           {getFulfillmentStatusBadge(selectedOrder.order_status || 'pending')}
                         </div>
@@ -1591,29 +1738,29 @@ const OrdersClient = () => {
                 {/* Product Details */}
                 <Card className="rounded-xl">
                   <CardHeader>
-                    <CardTitle className="text-sm text-gray-500">Product Details</CardTitle>
+                    <CardTitle className="text-sm text-gray-500">{getTranslation('orders.productDetails', 'Product Details')}</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div>
-                      <Label className="text-xs text-gray-400">Product Name</Label>
+                      <Label className="text-xs text-gray-400">{getTranslation('orders.productName', 'Product Name')}</Label>
                       <div className="font-medium">{selectedOrder.product_name}</div>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div>
-                        <Label className="text-xs text-gray-400">SKU</Label>
-                        <div className="text-sm">{selectedOrder.product_sku || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.sku', 'SKU')}</Label>
+                        <div className="text-sm">{selectedOrder.product_sku || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Quantity</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.quantity', 'Quantity')}</Label>
                         <div className="text-sm">{selectedOrder.quantity || 1}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Size</Label>
-                        <div className="text-sm">{selectedOrder.size || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.size', 'Size')}</Label>
+                        <div className="text-sm">{selectedOrder.size || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Color</Label>
-                        <div className="text-sm">{selectedOrder.color || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.color', 'Color')}</Label>
+                        <div className="text-sm">{selectedOrder.color || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                     </div>
                   </CardContent>
@@ -1622,21 +1769,21 @@ const OrdersClient = () => {
                 {/* Payment Details */}
                 <Card className="rounded-xl">
                   <CardHeader>
-                    <CardTitle className="text-sm text-gray-500">Payment Details</CardTitle>
+                    <CardTitle className="text-sm text-gray-500">{getTranslation('orders.paymentDetails', 'Payment Details')}</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                       <div>
-                        <Label className="text-xs text-gray-400">Total Amount</Label>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.totalAmount', 'Total Amount')}</Label>
                         <div className="font-medium text-lg">{formatAmount(selectedOrder.amount || 0)}</div>
                       </div>
                       <div>
-                        <Label className="text-xs text-gray-400">Payment Method</Label>
-                        <div className="text-sm">{selectedOrder.payment_method || 'N/A'}</div>
+                        <Label className="text-xs text-gray-400">{getTranslation('orders.paymentMethod', 'Payment Method')}</Label>
+                        <div className="text-sm">{selectedOrder.payment_method || getTranslation('orders.nA', 'N/A')}</div>
                       </div>
                       {selectedOrder.coupon_code && (
                         <div>
-                          <Label className="text-xs text-gray-400">Coupon</Label>
+                          <Label className="text-xs text-gray-400">{getTranslation('orders.coupon', 'Coupon')}</Label>
                           <div className="text-sm">{selectedOrder.coupon_code}</div>
                         </div>
                       )}
@@ -1645,13 +1792,13 @@ const OrdersClient = () => {
                     {/* VAT Breakdown */}
                     {selectedOrder.product_sku && (
                       <div className="mt-4 pt-4 border-t border-gray-200">
-                        <Label className="text-sm font-semibold text-gray-900 mb-3 block">VAT Breakdown</Label>
+                        <Label className="text-sm font-semibold text-gray-900 mb-3 block">{getTranslation('orders.vatBreakdown', 'VAT Breakdown')}</Label>
                         {(() => {
                           const product = productDetails[selectedOrder.product_sku];
                           if (!product) {
                             return (
                               <div className="bg-gray-50 rounded-lg p-3">
-                                <p className="text-sm text-gray-600">VAT not collected for order by the merchant</p>
+                                <p className="text-sm text-gray-600">{getTranslation('orders.vatNotCollected', 'VAT not collected for order by the merchant')}</p>
                               </div>
                             );
                           }
@@ -1660,18 +1807,18 @@ const OrdersClient = () => {
                             return (
                               <div className="space-y-2 bg-gray-50 rounded-lg p-3">
                                 <div className="flex items-center justify-between text-sm">
-                                  <span className="text-gray-600">VAT Percentage:</span>
+                                  <span className="text-gray-600">{getTranslation('orders.vatPercentage', 'VAT Percentage')}:</span>
                                   <span className="font-medium text-gray-900">{product.vat}%</span>
                                 </div>
                                 <div className="flex items-center justify-between text-sm">
-                                  <span className="text-gray-600">VAT Type:</span>
+                                  <span className="text-gray-600">{getTranslation('orders.vatType', 'VAT Type')}:</span>
                                   <span className="font-medium text-gray-900 capitalize">
-                                    {product.vat_inclusive === 'yes' ? 'Inclusive' : 'Exclusive'}
+                                    {product.vat_inclusive === 'yes' ? getTranslation('orders.inclusive', 'Inclusive') : getTranslation('orders.exclusive', 'Exclusive')}
                                   </span>
                                 </div>
                                 {product.vat_inclusive === 'exclusive' && selectedOrder.amount && (
                                   <div className="flex items-center justify-between text-sm pt-2 border-t border-gray-200">
-                                    <span className="text-gray-600">VAT Amount:</span>
+                                    <span className="text-gray-600">{getTranslation('orders.vatAmount', 'VAT Amount')}:</span>
                                     <span className="font-medium text-gray-900">
                                       {getCurrencySymbol()}{((selectedOrder.amount / (1 + product.vat / 100)) * (product.vat / 100)).toFixed(2)}
                                     </span>
@@ -1679,7 +1826,7 @@ const OrdersClient = () => {
                                 )}
                                 {product.vat_inclusive === 'inclusive' && selectedOrder.amount && (
                                   <div className="flex items-center justify-between text-sm pt-2 border-t border-gray-200">
-                                    <span className="text-gray-600">Price (excl. VAT):</span>
+                                    <span className="text-gray-600">{getTranslation('orders.priceExclVat', 'Price (excl. VAT)')}:</span>
                                     <span className="font-medium text-gray-900">
                                       {getCurrencySymbol()}{((selectedOrder.amount || 0) / (1 + product.vat / 100)).toFixed(2)}
                                     </span>
@@ -1691,7 +1838,7 @@ const OrdersClient = () => {
                           
                           return (
                             <div className="bg-gray-50 rounded-lg p-3">
-                              <p className="text-sm text-gray-600">VAT not collected for order by the merchant</p>
+                              <p className="text-sm text-gray-600">{getTranslation('orders.vatNotCollected', 'VAT not collected for order by the merchant')}</p>
                             </div>
                           );
                         })()}
@@ -1703,7 +1850,7 @@ const OrdersClient = () => {
                 {/* Actions */}
                 <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t">
                   <div className="flex-1">
-                    <Label className="text-sm text-gray-500 mb-2 block">Update Order Status</Label>
+                    <Label className="text-sm text-gray-500 mb-2 block">{getTranslation('orders.updateOrderStatus', 'Update Order Status')}</Label>
                     <Select
                       value={selectedOrder.order_status || 'pending'}
                       onValueChange={(value) => updateOrderStatus(selectedOrder.id, value)}
@@ -1712,38 +1859,38 @@ const OrdersClient = () => {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="processing">Processing</SelectItem>
-                        <SelectItem value="shipped">Shipped</SelectItem>
-                        <SelectItem value="completed">Completed</SelectItem>
-                        <SelectItem value="cancelled">Cancelled</SelectItem>
+                        <SelectItem value="pending">{getTranslation('orders.pending', 'Pending')}</SelectItem>
+                        <SelectItem value="processing">{getTranslation('orders.processing', 'Processing')}</SelectItem>
+                        <SelectItem value="shipped">{getTranslation('orders.shipped', 'Shipped')}</SelectItem>
+                        <SelectItem value="completed">{getTranslation('orders.completed', 'Completed')}</SelectItem>
+                        <SelectItem value="cancelled">{getTranslation('orders.cancelled', 'Cancelled')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   
                   <div className="flex gap-2">
                     <Button variant="outline">
-                      Print label
+                      {getTranslation('orders.printLabel', 'Print label')}
                     </Button>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button variant="destructive">
-                          Delete order
+                          {getTranslation('orders.deleteOrder', 'Delete order')}
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Delete Order</AlertDialogTitle>
+                          <AlertDialogTitle>{getTranslation('orders.deleteOrder', 'Delete Order')}</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Are you sure you want to delete this order? This action cannot be undone.
+                            {getTranslation('orders.deleteOrderConfirmation', 'Are you sure you want to delete this order? This action cannot be undone.')}
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogCancel>{getTranslation('orders.cancel', 'Cancel')}</AlertDialogCancel>
                           <AlertDialogAction onClick={() => {
                             deleteOrder(selectedOrder.id);
                             setSelectedOrder(null);
-                          }}>Delete</AlertDialogAction>
+                          }}>{getTranslation('orders.delete', 'Delete')}</AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
@@ -1758,19 +1905,19 @@ const OrdersClient = () => {
         <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-xl font-semibold">Filter Orders</DialogTitle>
+              <DialogTitle className="text-xl font-semibold">{getTranslation('orders.filterOrders', 'Filter Orders')}</DialogTitle>
               <DialogDescription className="text-gray-600">
-                Apply filters to narrow down your order results
+                {getTranslation('orders.applyFiltersToNarrowResults', 'Apply filters to narrow down your order results')}
               </DialogDescription>
             </DialogHeader>
             
             <div className="space-y-6">
               {/* Date Range Filter */}
               <div className="space-y-3">
-                <Label className="text-sm font-medium text-gray-900">Date Range</Label>
+                <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.dateRange', 'Date Range')}</Label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label className="text-xs text-gray-600">From</Label>
+                    <Label className="text-xs text-gray-600">{getTranslation('orders.from', 'From')}</Label>
                     <Input
                       type="date"
                       value={filters.dateRange.start}
@@ -1781,7 +1928,7 @@ const OrdersClient = () => {
                     />
                   </div>
                   <div>
-                    <Label className="text-xs text-gray-600">To</Label>
+                    <Label className="text-xs text-gray-600">{getTranslation('orders.to', 'To')}</Label>
                     <Input
                       type="date"
                       value={filters.dateRange.end}
@@ -1797,37 +1944,37 @@ const OrdersClient = () => {
               {/* Status Filters */}
               <div className="grid grid-cols-2 gap-6">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium text-gray-900">Order Status</Label>
+                  <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.orderStatus', 'Order Status')}</Label>
                   <Select
                     value={filters.orderStatus || undefined}
                     onValueChange={(value) => setFilters(prev => ({ ...prev, orderStatus: value || '' }))}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="All statuses" />
+                      <SelectValue placeholder={getTranslation('orders.allStatuses', 'All statuses')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="processing">Processing</SelectItem>
-                      <SelectItem value="shipped">Shipped</SelectItem>
-                      <SelectItem value="completed">Completed</SelectItem>
-                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                      <SelectItem value="pending">{getTranslation('orders.pending', 'Pending')}</SelectItem>
+                      <SelectItem value="processing">{getTranslation('orders.processing', 'Processing')}</SelectItem>
+                      <SelectItem value="shipped">{getTranslation('orders.shipped', 'Shipped')}</SelectItem>
+                      <SelectItem value="completed">{getTranslation('orders.completed', 'Completed')}</SelectItem>
+                      <SelectItem value="cancelled">{getTranslation('orders.cancelled', 'Cancelled')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium text-gray-900">Payment Status</Label>
+                  <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.paymentStatus', 'Payment Status')}</Label>
                   <Select
                     value={filters.paymentStatus || undefined}
                     onValueChange={(value) => setFilters(prev => ({ ...prev, paymentStatus: value || '' }))}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="All payments" />
+                      <SelectValue placeholder={getTranslation('orders.allPayments', 'All payments')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="pending">Pending</SelectItem>
-                      <SelectItem value="paid">Paid</SelectItem>
-                      <SelectItem value="failed">Failed</SelectItem>
+                      <SelectItem value="pending">{getTranslation('orders.pending', 'Pending')}</SelectItem>
+                      <SelectItem value="paid">{getTranslation('orders.paid', 'Paid')}</SelectItem>
+                      <SelectItem value="failed">{getTranslation('orders.failed', 'Failed')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1835,10 +1982,10 @@ const OrdersClient = () => {
 
               {/* Amount Range Filter */}
               <div className="space-y-3">
-                <Label className="text-sm font-medium text-gray-900">Order Amount</Label>
+                <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.orderAmount', 'Order Amount')}</Label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                                            <Label className="text-xs text-gray-600">Min Amount</Label>
+                    <Label className="text-xs text-gray-600">{getTranslation('orders.minAmount', 'Min Amount')}</Label>
                     <Input
                       type="number"
                       placeholder="0.00"
@@ -1850,7 +1997,7 @@ const OrdersClient = () => {
                     />
                   </div>
                   <div>
-                                            <Label className="text-xs text-gray-600">Max Amount</Label>
+                    <Label className="text-xs text-gray-600">{getTranslation('orders.maxAmount', 'Max Amount')}</Label>
                     <Input
                       type="number"
                       placeholder="999.99"
@@ -1867,18 +2014,18 @@ const OrdersClient = () => {
               {/* Customer & Product Filters */}
               <div className="grid grid-cols-2 gap-6">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium text-gray-900">Customer</Label>
+                  <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.customer', 'Customer')}</Label>
                   <Input
-                    placeholder="Search by name or email"
+                    placeholder={getTranslation('orders.searchByNameOrEmail', 'Search by name or email')}
                     value={filters.customer}
                     onChange={(e) => setFilters(prev => ({ ...prev, customer: e.target.value }))}
                   />
                 </div>
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium text-gray-900">Product</Label>
+                  <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.product', 'Product')}</Label>
                   <Input
-                    placeholder="Search by name or SKU"
+                    placeholder={getTranslation('orders.searchByNameOrSku', 'Search by name or SKU')}
                     value={filters.product}
                     onChange={(e) => setFilters(prev => ({ ...prev, product: e.target.value }))}
                   />
@@ -1890,13 +2037,17 @@ const OrdersClient = () => {
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <Label className="text-sm font-medium text-blue-900">Active Filters</Label>
+                      <Label className="text-sm font-medium text-blue-900">{getTranslation('orders.activeFilters', 'Active Filters')}</Label>
                       <div className="text-xs text-blue-700 mt-1">
-                        {Object.values(filters).filter(value => {
+                        {getTranslation('orders.filtersApplied', `${Object.values(filters).filter(value => {
                           if (typeof value === 'string') return value !== '';
                           if (typeof value === 'object') return Object.values(value).some(v => v !== '');
                           return false;
-                        }).length + (activeTab !== 'All' ? 1 : 0)} filter(s) applied
+                        }).length + (activeTab !== 'All' ? 1 : 0)} filter(s) applied`, { count: Object.values(filters).filter(value => {
+                          if (typeof value === 'string') return value !== '';
+                          if (typeof value === 'object') return Object.values(value).some(v => v !== '');
+                          return false;
+                        }).length + (activeTab !== 'All' ? 1 : 0) })}
                       </div>
                     </div>
                     <Button
@@ -1905,7 +2056,7 @@ const OrdersClient = () => {
                       onClick={clearFilters}
                       className="text-blue-600 border-blue-300 hover:bg-blue-100"
                     >
-                      Clear All
+                      {getTranslation('orders.clearAll', 'Clear All')}
                     </Button>
                   </div>
                 </div>
@@ -1918,13 +2069,13 @@ const OrdersClient = () => {
                 className="flex-1"
                 onClick={() => setFilterDialogOpen(false)}
               >
-                Cancel
+                {getTranslation('orders.cancel', 'Cancel')}
               </Button>
               <Button 
                 className="flex-1"
                 onClick={() => setFilterDialogOpen(false)}
               >
-                Apply Filters
+                {getTranslation('orders.applyFilters', 'Apply Filters')}
               </Button>
             </div>
           </DialogContent>
@@ -1934,25 +2085,25 @@ const OrdersClient = () => {
         <Dialog open={sortDialogOpen} onOpenChange={setSortDialogOpen}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle className="text-xl font-semibold">Sort Orders</DialogTitle>
+              <DialogTitle className="text-xl font-semibold">{getTranslation('orders.sortOrders', 'Sort Orders')}</DialogTitle>
               <DialogDescription className="text-gray-600">
-                Choose how to sort your orders
+                {getTranslation('orders.chooseHowToSort', 'Choose how to sort your orders')}
               </DialogDescription>
             </DialogHeader>
             
             <div className="space-y-6">
               {/* Sort Field */}
               <div className="space-y-3">
-                <Label className="text-sm font-medium text-gray-900">Sort by</Label>
+                <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.sortBy', 'Sort by')}</Label>
                 <div className="space-y-2">
                   {[
-                    { value: 'created_at', label: 'Date Created', description: 'When the order was placed' },
-                    { value: 'amount', label: 'Order Amount', description: 'Total order value' },
-                    { value: 'customer_name', label: 'Customer Name', description: 'Alphabetical by customer' },
-                    { value: 'order_status', label: 'Order Status', description: 'Fulfillment status' },
-                    { value: 'payment_status', label: 'Payment Status', description: 'Payment completion' },
-                    { value: 'quantity', label: 'Quantity', description: 'Number of items' },
-                    { value: 'product_name', label: 'Product Name', description: 'Alphabetical by product' }
+                    { value: 'created_at', label: getTranslation('orders.dateCreated', 'Date Created'), description: getTranslation('orders.whenOrderPlaced', 'When the order was placed') },
+                    { value: 'amount', label: getTranslation('orders.orderAmount', 'Order Amount'), description: getTranslation('orders.totalOrderValue', 'Total order value') },
+                    { value: 'customer_name', label: getTranslation('orders.customerName', 'Customer Name'), description: getTranslation('orders.alphabeticalByCustomer', 'Alphabetical by customer') },
+                    { value: 'order_status', label: getTranslation('orders.orderStatus', 'Order Status'), description: getTranslation('orders.fulfillmentStatus', 'Fulfillment status') },
+                    { value: 'payment_status', label: getTranslation('orders.paymentStatus', 'Payment Status'), description: getTranslation('orders.paymentCompletion', 'Payment completion') },
+                    { value: 'quantity', label: getTranslation('orders.quantity', 'Quantity'), description: getTranslation('orders.numberOfItems', 'Number of items') },
+                    { value: 'product_name', label: getTranslation('orders.productName', 'Product Name'), description: getTranslation('orders.alphabeticalByProduct', 'Alphabetical by product') }
                   ].map((field) => (
                     <div
                       key={field.value}
@@ -1985,7 +2136,7 @@ const OrdersClient = () => {
 
               {/* Sort Direction */}
               <div className="space-y-3">
-                <Label className="text-sm font-medium text-gray-900">Sort direction</Label>
+                <Label className="text-sm font-medium text-gray-900">{getTranslation('orders.sortDirection', 'Sort direction')}</Label>
                 <div className="grid grid-cols-2 gap-3">
                   <Button
                     variant={sortConfig.direction === 'desc' ? 'default' : 'outline'}
@@ -1993,7 +2144,7 @@ const OrdersClient = () => {
                     className="justify-start"
                   >
                     <TrendingDown className="w-4 h-4 mr-2" />
-                    Descending (Z-A, New-Old)
+                    {getTranslation('orders.descending', 'Descending (Z-A, New-Old)')}
                   </Button>
                   <Button
                     variant={sortConfig.direction === 'asc' ? 'default' : 'outline'}
@@ -2001,7 +2152,7 @@ const OrdersClient = () => {
                     className="justify-start"
                   >
                     <TrendingUp className="w-4 h-4 mr-2" />
-                    Ascending (A-Z, Old-New)
+                    {getTranslation('orders.ascending', 'Ascending (A-Z, Old-New)')}
                   </Button>
                 </div>
               </div>
@@ -2013,13 +2164,13 @@ const OrdersClient = () => {
                 className="flex-1"
                 onClick={() => setSortDialogOpen(false)}
               >
-                Cancel
+                {getTranslation('orders.cancel', 'Cancel')}
               </Button>
               <Button 
                 className="flex-1"
                 onClick={() => setSortDialogOpen(false)}
               >
-                Apply Sort
+                {getTranslation('orders.applySort', 'Apply Sort')}
               </Button>
             </div>
           </DialogContent>
@@ -2047,7 +2198,7 @@ const OrdersClient = () => {
             <DialogHeader>
               <DialogTitle className="text-xl font-semibold flex items-center gap-2">
                 <Truck className="w-5 h-5 text-blue-600" />
-                Order Tracking Status
+                {getTranslation('orders.orderTrackingStatus', 'Order Tracking Status')}
               </DialogTitle>
               <DialogDescription className="text-gray-600">
                 {(() => {
@@ -2065,8 +2216,8 @@ const OrdersClient = () => {
                   
                   const consignmentId = orderInfo?.consignment_id;
                   return consignmentId ? 
-                    `Tracking details for consignment: ${consignmentId}` : 
-                    'Order tracking information';
+                    getTranslation('orders.trackingDetailsForConsignment', `Tracking details for consignment: ${consignmentId}`, { consignmentId }) : 
+                    getTranslation('orders.orderTrackingInformation', 'Order tracking information');
                 })()}
               </DialogDescription>
             </DialogHeader>
@@ -2101,9 +2252,9 @@ const OrdersClient = () => {
                               <Package className="w-5 h-5 text-blue-600" />
                             </div>
                             <div>
-                              <Label className="text-sm font-medium text-blue-900">Current Status</Label>
+                              <Label className="text-sm font-medium text-blue-900">{getTranslation('orders.currentStatus', 'Current Status')}</Label>
                               <div className="text-2xl font-bold text-blue-900 mt-1">
-                                {orderInfo?.order_status || orderInfo?.status || 'Unknown'}
+                                {orderInfo?.order_status || orderInfo?.status || getTranslation('orders.unknown', 'Unknown')}
                               </div>
                               {orderInfo?.order_status_slug && orderInfo.order_status_slug !== orderInfo.order_status && (
                                 <div className="text-sm text-blue-700 mt-1">
@@ -2116,24 +2267,24 @@ const OrdersClient = () => {
 
                         {/* Tracking Details */}
                         <div className="bg-gray-50 rounded-xl p-6">
-                          <h3 className="text-lg font-semibold text-gray-900 mb-4">Shipment Details</h3>
+                          <h3 className="text-lg font-semibold text-gray-900 mb-4">{getTranslation('orders.shipmentDetails', 'Shipment Details')}</h3>
                           <div className="space-y-4">
                             <div className="flex justify-between items-start">
-                              <Label className="text-sm font-medium text-gray-700">Consignment ID</Label>
+                              <Label className="text-sm font-medium text-gray-700">{getTranslation('orders.consignmentId', 'Consignment ID')}</Label>
                               <div className="text-sm font-mono bg-white px-3 py-1 rounded border max-w-xs text-right break-all">
-                                {orderInfo?.consignment_id || 'N/A'}
+                                {orderInfo?.consignment_id || getTranslation('orders.nA', 'N/A')}
                               </div>
                             </div>
 
                             <div className="flex justify-between items-start">
-                              <Label className="text-sm font-medium text-gray-700">Order ID</Label>
+                              <Label className="text-sm font-medium text-gray-700">{getTranslation('orders.orderId', 'Order ID')}</Label>
                               <div className="text-sm text-gray-600 max-w-xs text-right break-all">
-                                {orderInfo?.merchant_order_id || 'N/A'}
+                                {orderInfo?.merchant_order_id || getTranslation('orders.nA', 'N/A')}
                               </div>
                             </div>
 
                             <div className="flex justify-between items-center">
-                              <Label className="text-sm font-medium text-gray-700">Last Updated</Label>
+                              <Label className="text-sm font-medium text-gray-700">{getTranslation('orders.lastUpdated', 'Last Updated')}</Label>
                               <div className="text-sm text-gray-600">
                                 {orderInfo?.updated_at ? 
                                   new Date(orderInfo.updated_at).toLocaleString('en-US', {
@@ -2142,12 +2293,12 @@ const OrdersClient = () => {
                                     day: 'numeric',
                                     hour: '2-digit',
                                     minute: '2-digit'
-                                  }) : 'N/A'}
+                                  }) : getTranslation('orders.nA', 'N/A')}
                               </div>
                             </div>
 
                             <div className="flex justify-between items-center">
-                              <Label className="text-sm font-medium text-gray-700">Courier</Label>
+                              <Label className="text-sm font-medium text-gray-700">{getTranslation('orders.courier', 'Courier')}</Label>
                               <div className="text-sm text-gray-600 capitalize font-medium">
                                 {trackingProvider}
                               </div>
@@ -2155,7 +2306,7 @@ const OrdersClient = () => {
 
                             {orderInfo?.invoice_id && (
                               <div className="flex justify-between items-center">
-                                <Label className="text-sm font-medium text-gray-700">Invoice ID</Label>
+                                <Label className="text-sm font-medium text-gray-700">{getTranslation('orders.invoiceId', 'Invoice ID')}</Label>
                                 <div className="text-sm text-gray-600">
                                   {orderInfo.invoice_id}
                                 </div>
@@ -2170,8 +2321,8 @@ const OrdersClient = () => {
                     return (
                       <div className="bg-red-50 rounded-xl p-6 border border-red-200">
                         <div className="text-red-800">
-                          <p className="font-medium">Unable to display tracking information</p>
-                          <p className="text-sm mt-2">Please try again or contact support if the issue persists.</p>
+                          <p className="font-medium">{getTranslation('orders.unableToDisplayTracking', 'Unable to display tracking information')}</p>
+                          <p className="text-sm mt-2">{getTranslation('orders.tryAgainOrContactSupport', 'Please try again or contact support if the issue persists.')}</p>
                         </div>
                       </div>
                     );
@@ -2181,7 +2332,7 @@ const OrdersClient = () => {
             ) : (
               <div className="text-gray-500 text-center py-12">
                 <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                <p>No tracking data available</p>
+                <p>{getTranslation('orders.noTrackingDataAvailable', 'No tracking data available')}</p>
               </div>
             )}
             <div className="flex gap-3 pt-6 border-t">
@@ -2190,7 +2341,7 @@ const OrdersClient = () => {
                 className="flex-1"
                 onClick={() => setTrackingModalOpen(false)}
               >
-                Close
+                {getTranslation('orders.close', 'Close')}
               </Button>
             </div>
           </DialogContent>
@@ -2240,16 +2391,127 @@ const OrdersClient = () => {
                   // Handle order creation
                   await fetchOrders();
                   setMobileCreateOrderOpen(false);
-                  toast({
-                    title: "Success",
-                    description: "Order created successfully",
-                  });
+                  // Success modal is already handled by MobileCreateOrder component
                 }}
               />
             </div>
           )}
         </>
       )}
+
+      {/* 3-Dot Menu Modal - Slides up from bottom */}
+      <AnimatePresence mode="wait">
+        {showMenuModal && (
+          <>
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.6 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+              className="fixed inset-0 bg-black backdrop-blur-sm z-[100]"
+              onClick={() => setShowMenuModal(false)}
+            />
+
+            {/* Modal */}
+            <motion.div
+              initial={{ y: '100%', opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0 }}
+              transition={{
+                type: 'spring',
+                stiffness: 400,
+                damping: 30,
+                mass: 0.8,
+              }}
+              className="fixed bottom-0 left-0 right-0 z-[101] bg-[#f5f5f5] rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+              style={{
+                paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+              }}
+            >
+              {/* Drag Handle */}
+              <motion.div 
+                className="flex justify-center pt-3 pb-4"
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1, duration: 0.3 }}
+              >
+                <motion.div
+                  className="w-12 h-1.5 bg-gray-300 rounded-full"
+                  whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                  whileTap={{ scale: 0.95 }}
+                />
+              </motion.div>
+
+              {/* Title */}
+              <div className="px-6 pb-6">
+                <h1 className="text-3xl font-bold text-gray-900">Menu</h1>
+              </div>
+
+              {/* Menu Items */}
+              <div className="flex-1 overflow-y-auto px-6 pb-6">
+                <div className="backdrop-blur-md bg-white/70 rounded-2xl overflow-hidden">
+                  <motion.button
+                    initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    transition={{ 
+                      delay: 0.2,
+                      type: 'spring',
+                      damping: 25,
+                      stiffness: 300
+                    }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => {
+                      handleDownloadCSVTemplate();
+                      setShowMenuModal(false);
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 flex items-center justify-center">
+                        <FileText className="w-6 h-6 text-gray-900" />
+                      </div>
+                      <div className="flex flex-col text-left">
+                        <span className="text-base font-semibold text-gray-900">{t('orders.getCsvTemplate')}</span>
+                        <span className="text-sm text-gray-500">Download CSV template file</span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                  </motion.button>
+
+                  <motion.button
+                    initial={{ opacity: 0, x: -30, scale: 0.95 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    transition={{ 
+                      delay: 0.25,
+                      type: 'spring',
+                      damping: 25,
+                      stiffness: 300
+                    }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => {
+                      setBulkUploadModalOpen(true);
+                      setShowMenuModal(false);
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 flex items-center justify-center">
+                        <Upload className="w-6 h-6 text-gray-900" />
+                      </div>
+                      <div className="flex flex-col text-left">
+                        <span className="text-base font-semibold text-gray-900">{t('orders.bulkUploadOrders')}</span>
+                        <span className="text-sm text-gray-500">Upload multiple orders at once</span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                  </motion.button>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </>
   );
 };

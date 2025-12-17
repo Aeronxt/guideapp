@@ -5,10 +5,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { useTheme } from '@/contexts/ThemeContext';
+import { cn } from '@/lib/utils';
 
 interface PathaoShippingModalProps {
   onClose: () => void;
   onSuccess: () => void;
+  slideUp?: boolean;
 }
 
 // --- ICONS ---
@@ -80,9 +83,11 @@ const FormInput: React.FC<FormInputProps> = ({ id, label, type = 'text', placeho
     </div>
 );
 
-export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClose, onSuccess }) => {
+export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClose, onSuccess, slideUp = false }) => {
   const { toast } = useToast();
   const { profile } = useAuth();
+  const { mode } = useTheme();
+  const isDarkMode = mode === 'dark';
   const [selectedOption, setSelectedOption] = useState<'api' | 'manual' | null>(null);
   const [apiKey, setApiKey] = useState(''); // User's client_id
   const [apiSecret, setApiSecret] = useState(''); // User's client_secret
@@ -304,25 +309,27 @@ export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClos
     }),
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center w-full h-full font-sans" style={{background: 'rgba(50, 40, 80, 0.6)'}}>
+  const modalContent = (
+    <>
       <style>{`@keyframes flow { 0% { transform: translateX(0px) scale(0.5); opacity: 0; } 50% { opacity: 1; transform: scale(1); } 100% { transform: translateX(200px) scale(0.5); opacity: 0; } }`}</style>
       
       {/* Main modal container with dynamic height */}
       <motion.div 
-        className="relative w-full max-w-md overflow-hidden bg-white rounded-3xl shadow-2xl" 
-        style={{
+        className={slideUp ? "relative w-full overflow-hidden" : "relative w-full max-w-md overflow-hidden bg-white rounded-3xl shadow-2xl"} 
+        style={slideUp ? {} : {
             backgroundColor: '#fbfaff',
             backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)',
             backgroundSize: '25px 25px'
         }}
         initial={false}
-        animate={{ height: view === 'form' ? '640px' : '500px' }}
+        animate={{ height: slideUp ? 'auto' : (view === 'form' ? '560px' : '420px') }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
       >
+        {!slideUp && (
         <button onClick={handleClose} className="absolute top-5 right-5 z-20 flex items-center justify-center w-9 h-9 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400" aria-label="Close modal">
           <XIcon />
         </button>
+        )}
 
         <AnimatePresence initial={false} custom={direction}>
           {view === 'initial' && (
@@ -334,11 +341,11 @@ export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClos
               animate="center"
               exit="exit"
               transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }}
-              className="absolute w-full h-full p-8 pb-10 pt-10 flex flex-col items-center text-center justify-center"
+              className={slideUp ? "w-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center" : "absolute w-full h-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center"}
             >
               {/* Main content wrapper */}
               <div className="w-full">
-                <div className="relative flex items-center justify-center w-full mb-8">
+                <div className="relative flex items-center justify-center w-full mb-6">
                   <div className="z-10 flex items-center justify-center w-[84px] h-[84px] bg-white rounded-2xl border border-gray-200/70 shadow-lg"><AspectLogo /></div>
                   <div className="w-12"></div>
                   <div className="z-10 flex items-center justify-center w-[84px] h-[84px] bg-white rounded-2xl border border-gray-200/70 shadow-lg p-2"><CourierIcon /></div>
@@ -348,9 +355,9 @@ export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClos
                 <p className="mt-2 text-base text-gray-500 max-w-xs mx-auto" style={{ opacity: 0.7 }}>To start managing your shipments, connect your Pathao Courier account. This will allow Spensit to create and track Pathao Courier deliveries.</p>
               </div>
               {/* Bottom buttons wrapper */}
-              <div className="w-full flex flex-col items-center mt-10">
+              <div className="w-full flex flex-col items-center mt-6">
                 <button onClick={handleConnectClick} className="w-full max-w-xs h-12 px-6 text-white font-semibold bg-gradient-to-r from-purple-500 to-indigo-600 rounded-full shadow-lg hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-60 transition-all duration-300 ease-in-out transform hover:scale-105">Connect to Pathao</button>
-                <button onClick={handleClose} className="mt-5 text-sm text-gray-500 hover:text-gray-700 focus:outline-none">Not now</button>
+                <button onClick={handleClose} className="mt-3 text-sm text-gray-500 hover:text-gray-700 focus:outline-none">Not now</button>
               </div>
             </motion.div>
           )}
@@ -364,9 +371,9 @@ export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClos
               animate="center"
               exit="exit"
               transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }}
-              className="absolute w-full h-full p-8 pt-10 flex flex-col"
+              className={slideUp ? "w-full p-6 pt-6 flex flex-col" : "absolute w-full h-full p-6 pt-6 flex flex-col"}
             >
-              <div className="text-center mb-6">
+              <div className="text-center mb-4">
                   <h2 className="text-xl font-bold text-gray-900">API Credentials</h2>
                   <p className="mt-1 text-sm text-gray-500 max-w-xs mx-auto" style={{ opacity: 0.7 }}>Enter your Pathao Courier API credentials to enable automated shipping.</p>
               </div>
@@ -437,6 +444,76 @@ export const PathaoShippingModal: React.FC<PathaoShippingModalProps> = ({ onClos
           )}
         </AnimatePresence>
       </motion.div>
+    </>
+  );
+
+  if (slideUp) {
+    return (
+      <>
+        {/* Backdrop */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 0.6 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 bg-black backdrop-blur-sm"
+          style={{ zIndex: 10001 }}
+          onClick={handleClose}
+        />
+        
+        {/* Slide-up Modal */}
+        <motion.div
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ type: 'spring', stiffness: 400, damping: 25, mass: 0.6 }}
+          className={cn(
+            "fixed bottom-0 left-0 right-0 rounded-t-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden",
+            isDarkMode ? "bg-gray-900" : "bg-white"
+          )}
+          style={{
+            zIndex: 10002,
+            paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+            ...(isDarkMode ? {} : {
+              backgroundColor: '#fbfaff',
+              backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)',
+              backgroundSize: '25px 25px'
+            })
+          }}
+        >
+          {/* Drag Handle */}
+          <div className="flex justify-center pt-3 pb-4">
+            <div className={cn("w-12 h-1.5 rounded-full", isDarkMode ? "bg-gray-700" : "bg-gray-300")} />
+          </div>
+          
+          {/* Close Button */}
+          <button 
+            onClick={handleClose} 
+            className={cn(
+              "absolute top-5 right-5 z-20 flex items-center justify-center w-9 h-9 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400",
+              isDarkMode 
+                ? "bg-gray-800 hover:bg-gray-700" 
+                : "bg-gray-100 hover:bg-gray-200"
+            )} 
+            aria-label="Close modal"
+          >
+            <XIcon />
+          </button>
+
+          {/* Content */}
+          <div className="flex-1 overflow-y-auto relative" style={{ minHeight: view === 'form' ? '560px' : '420px' }}>
+            {modalContent}
+          </div>
+        </motion.div>
+      </>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center w-full h-full font-sans" style={{background: 'rgba(50, 40, 80, 0.6)'}}>
+      <div className="w-full max-w-md">
+        {modalContent}
+      </div>
     </div>
   );
 };

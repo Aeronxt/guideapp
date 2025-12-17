@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  X, 
   Check, 
   Image as ImageIcon, 
   CreditCard, 
@@ -11,13 +10,13 @@ import {
   Link as LinkIcon, 
   ShoppingCart,
   Star,
-  ChevronRight,
-  ArrowDown
+  ChevronRight
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useOnboarding } from '@/hooks/use-onboarding';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
+import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 
 const swiftTransition = {
@@ -38,7 +37,7 @@ interface Step {
 
 export function OnboardingModal() {
   const router = useRouter();
-  const { user, profile, brand } = useAuth();
+  const { user, profile, brand, planType: authPlanType } = useAuth();
   const isMobile = useIsMobile();
   const { onboarding, showOnboarding, updateStep, refresh } = useOnboarding();
   const [isOpen, setIsOpen] = useState(false);
@@ -50,9 +49,59 @@ export function OnboardingModal() {
   const refreshIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const [waitingForStepCompletion, setWaitingForStepCompletion] = useState(false);
   const previousOnboardingRef = useRef<typeof onboarding | null>(null);
+  const [hasActivePlan, setHasActivePlan] = useState<boolean | null>(null);
+
+  // Check for active plan type - don't show modal if no plan
+  useEffect(() => {
+    const checkPlanStatus = async () => {
+      if (!profile?.brand_id) {
+        setHasActivePlan(false);
+        return;
+      }
+
+      try {
+        // First check auth context planType
+        if (authPlanType === 'Starter' || authPlanType === 'Professional') {
+          setHasActivePlan(true);
+          return;
+        }
+
+        // If no plan in auth context, check database directly
+        const { data, error: queryError } = await (supabase as any)
+          .from('newplanstatus')
+          .select('plan_type, active')
+          .eq('brand_id', profile.brand_id)
+          .eq('active', true)
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (queryError && queryError.code !== 'PGRST116') {
+          console.error('Error checking plan status in OnboardingModal:', queryError);
+          setHasActivePlan(false);
+          return;
+        }
+
+        // Set hasActivePlan based on whether plan exists
+        setHasActivePlan(!!(data && data.plan_type));
+      } catch (err) {
+        console.error('Error checking plan status in OnboardingModal:', err);
+        setHasActivePlan(false);
+      }
+    };
+
+    checkPlanStatus();
+  }, [profile?.brand_id, authPlanType]);
 
   // Only show on mobile - use refs to prevent loops
+  // Also check if user has active plan - don't show if no plan
   useEffect(() => {
+    // Don't open if no active plan
+    if (hasActivePlan === false) return;
+    
+    // Don't open if still checking plan status
+    if (hasActivePlan === null) return;
+    
     // Don't open if manually closed
     if (manuallyClosedRef.current) return;
     
@@ -71,7 +120,7 @@ export function OnboardingModal() {
       }, 800);
       return () => clearTimeout(timer);
     }
-  }, [isMobile, showOnboarding, isOpen]);
+  }, [isMobile, showOnboarding, isOpen, hasActivePlan]);
 
   // Close modal ONLY if onboarding is actually completed (not just showOnboarding changing)
   useEffect(() => {
@@ -248,6 +297,9 @@ export function OnboardingModal() {
   // Don't render if not mobile
   if (!isMobile) return null;
 
+  // Don't render if no active plan (user should be redirected to subscriptions)
+  if (hasActivePlan === false) return null;
+
   // Don't render if no onboarding data yet (still loading initial data)
   // But keep modal open if it was already open and we're just refreshing
   if (!onboarding && !isOpen) return null;
@@ -361,7 +413,7 @@ export function OnboardingModal() {
             transition={swiftTransition}
             className={cn(
               "fixed bottom-0 left-0 right-0 z-[101]",
-              "bg-white rounded-t-3xl shadow-2xl",
+              "bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl",
               "max-h-[85vh] flex flex-col"
             )}
             style={{
@@ -380,45 +432,37 @@ export function OnboardingModal() {
             onMouseLeave={handleDragEnd}
           >
             {/* Drag Handle */}
-            <div className="flex justify-center pt-3 pb-2 cursor-grab active:cursor-grabbing">
+            <div className="flex justify-center pt-3 pb-16 cursor-grab active:cursor-grabbing">
               <motion.div
-                className="w-12 h-1.5 bg-gray-300 rounded-full"
+                className="w-12 h-1.5 bg-gray-300 dark:bg-gray-700 rounded-full"
                 whileHover={{ backgroundColor: '#9ca3af' }}
               />
             </div>
 
             {/* Header */}
             <div className="px-6 pb-4">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-2xl font-bold text-gray-900" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                    Let's get you started
-                  </h2>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Complete these steps to set up your store
-                  </p>
-                </div>
-                <button
-                  onClick={handleClose}
-                  className="p-2 rounded-full hover:bg-gray-100 transition-colors"
-                >
-                  <X className="w-5 h-5 text-gray-500" />
-                </button>
+              <div className="mb-4">
+                <h2 className="text-2xl font-bold text-gray-900 dark:text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+                  Let's get you started
+                </h2>
+                <p className="text-sm text-gray-500 dark:text-gray-300 mt-1">
+                  Complete these steps to set up your store
+                </p>
               </div>
 
               {/* Progress Bar */}
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-gray-600">
+                  <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
                     Progress
                   </span>
-                  <span className="text-xs font-medium text-gray-900">
+                  <span className="text-xs font-medium text-gray-900 dark:text-white">
                     {completedCount} of {steps.length} completed
                   </span>
                 </div>
-                <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
                   <motion.div
-                    className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full"
+                    className="h-full bg-gradient-to-r from-blue-800 to-blue-950 rounded-full"
                     initial={{ width: 0 }}
                     animate={{ width: `${progressPercentage}%` }}
                     transition={{ duration: 0.5, ease: 'easeOut' }}
@@ -429,7 +473,7 @@ export function OnboardingModal() {
 
             {/* Steps List */}
             <div className="flex-1 overflow-y-auto px-6 pb-6">
-              <div className="space-y-3">
+              <div className="backdrop-blur-md bg-white/70 dark:bg-gray-800/70 rounded-2xl overflow-hidden">
                 {steps.map((step, index) => {
                   const Icon = step.icon;
                   return (
@@ -440,67 +484,31 @@ export function OnboardingModal() {
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: index * 0.05 }}
                       className={cn(
-                        "w-full flex items-center justify-between p-4 rounded-2xl",
-                        "bg-white border-2 transition-all",
-                        step.completed
-                          ? "border-green-200 bg-green-50"
-                          : "border-gray-200 hover:border-gray-300 hover:shadow-md",
+                        "w-full flex items-center justify-between px-4 py-4",
+                        "transition-all",
                         "active:scale-[0.98]"
                       )}
                       style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                     >
-                      <div className="flex items-center gap-4 flex-1 min-w-0">
-                        {/* Icon */}
-                        <div
-                          className={cn(
-                            "w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0",
-                            step.completed
-                              ? "bg-green-500"
-                              : "bg-gray-100"
-                          )}
-                        >
-                          {step.completed ? (
-                            <Check className="w-6 h-6 text-white" />
-                          ) : (
-                            <Icon className={cn(
-                              "w-6 h-6",
-                              step.completed ? "text-white" : "text-gray-600"
-                            )} />
-                          )}
-                        </div>
-
+                      <div className="flex items-center flex-1 min-w-0">
                         {/* Content */}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <h3 className={cn(
-                              "font-semibold text-base",
-                              step.completed ? "text-green-900" : "text-gray-900"
-                            )}>
-                              {step.title}
-                            </h3>
-                            {step.completed && (
-                              <motion.div
-                                initial={{ scale: 0 }}
-                                animate={{ scale: 1 }}
-                                transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-                              >
-                                <Check className="w-4 h-4 text-green-600" />
-                              </motion.div>
-                            )}
-                          </div>
-                          <p className={cn(
-                            "text-sm text-left",
-                            step.completed ? "text-green-700" : "text-gray-500"
-                          )}>
+                        <div className="flex-1 min-w-0 text-left">
+                          <h3 className="font-semibold text-base text-gray-900 dark:text-white text-left">
+                            {step.title}
+                          </h3>
+                          {step.completed && (
+                            <p className="text-sm text-green-600 font-medium mt-0.5 mb-1 text-left">
+                              Completed
+                            </p>
+                          )}
+                          <p className="text-sm text-left text-gray-500 dark:text-gray-300">
                             {step.description}
                           </p>
                         </div>
                       </div>
 
                       {/* Arrow */}
-                      {!step.completed && (
-                        <ChevronRight className="w-5 h-5 text-gray-400 flex-shrink-0 ml-2" />
-                      )}
+                      <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-300 flex-shrink-0 ml-2" />
                     </motion.button>
                   );
                 })}

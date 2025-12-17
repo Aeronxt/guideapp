@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -30,6 +30,8 @@ import { useHapticFeedback } from '@/hooks/use-haptic-feedback';
 import type { Database } from '@/integrations/supabase/types';
 import { NotificationHelpers } from '@/lib/services/notification-service';
 import { Capacitor } from '@capacitor/core';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface MobilePaymentLinkModalProps {
   isOpen: boolean;
@@ -78,12 +80,21 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
   const { profile, brand, user } = useAuth();
   const { getCurrencySymbol } = useCurrency();
   const { triggerSuccess } = useHapticFeedback();
+  const { t } = useLanguage();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [existingItems, setExistingItems] = useState<any[]>([]);
   const [availablePaymentMethods, setAvailablePaymentMethods] = useState<string[]>(['card']);
   const [generatedLink, setGeneratedLink] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const successDataRef = useRef<{ title: string } | null>(null);
+
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
 
   const [formData, setFormData] = useState<FormData>({
     title: '',
@@ -147,8 +158,8 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
       if (productsResult.status === 'fulfilled' && productsResult.value.data) {
         const electronicsItems = productsResult.value.data.map((item: any) => ({
           id: item.id,
-          name: item.product_name || item.name || 'Unnamed Product',
-          description: item.product_name || item.name || 'Unnamed Product',
+          name: item.product_name || item.name || getTranslation('paymentLink.unnamedProduct', 'Unnamed Product'),
+          description: item.product_name || item.name || getTranslation('paymentLink.unnamedProduct', 'Unnamed Product'),
           price: item.base_price || 0,
           qty: 1
         }));
@@ -159,8 +170,8 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
       if (otherItemsResult.status === 'fulfilled' && otherItemsResult.value.data) {
         const otherItems = otherItemsResult.value.data.map((item: any) => ({
           id: item.id,
-          name: item.name || 'Unnamed Product',
-          description: item.name || 'Unnamed Product',
+          name: item.name || getTranslation('paymentLink.unnamedProduct', 'Unnamed Product'),
+          description: item.name || getTranslation('paymentLink.unnamedProduct', 'Unnamed Product'),
           price: item.base_price || 0,
           qty: 1
         }));
@@ -230,7 +241,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
   const handleNext = () => {
     if (step === 1) {
       if (!formData.title.trim()) {
-        toast.error('Please enter a payment link title');
+        toast.error(getTranslation('paymentLink.pleaseEnterPaymentLinkTitle', 'Please enter a payment link title'));
         return;
       }
     } else if (step === 2) {
@@ -238,7 +249,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
       const finalAmount = totalAmount > 0 ? totalAmount : parseFloat(formData.amount || '0');
       
       if (isNaN(finalAmount) || finalAmount <= 0) {
-        toast.error('Please add items or enter an amount');
+        toast.error(getTranslation('paymentLink.pleaseAddItemsOrEnterAmount', 'Please add items or enter an amount'));
         return;
       }
     }
@@ -252,7 +263,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
 
   const handleSubmit = async () => {
     if (!profile?.brand_id) {
-      toast.error('Brand not found');
+      toast.error(getTranslation('paymentLink.brandNotFound', 'Brand not found'));
       return;
     }
 
@@ -266,7 +277,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
       const finalAmount = totalAmount > 0 ? totalAmount : parseFloat(formData.amount || '0');
       
       if (isNaN(finalAmount) || finalAmount <= 0) {
-        toast.error('Amount must be a valid positive number');
+        toast.error(getTranslation('paymentLink.amountMustBeValidPositiveNumber', 'Amount must be a valid positive number'));
         return;
       }
 
@@ -289,7 +300,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
         .single();
 
       if (existingLink) {
-        toast.error('Link name already exists');
+        toast.error(getTranslation('paymentLink.linkNameAlreadyExists', 'Link name already exists'));
         return;
       }
 
@@ -316,7 +327,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
         })),
         custom_fields: null,
         redirect_url: null,
-        success_message: 'Thank you for your payment!',
+        success_message: getTranslation('paymentLink.thankYouForPayment', 'Thank you for your payment!'),
         expires_at: null,
         max_uses: null,
         secure_token: secureToken,
@@ -341,20 +352,27 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
       // Trigger haptic feedback for success
       await triggerSuccess();
 
-      toast.success('Payment link created!');
-
       // Send local notification
       if (Capacitor.isNativePlatform()) {
         await NotificationHelpers.sendNow(
-          '💳 Payment Link Created!',
-          `Your payment link "${formData.title}" is ready to share with customers!`
+          getTranslation('paymentLink.paymentLinkCreatedNotification', '💳 Payment Link Created!'),
+          getTranslation('paymentLink.paymentLinkReadyToShareNotification', `Your payment link "${formData.title}" is ready to share with customers!`, { title: formData.title })
         );
       }
 
-      setStep(5);
+      // Store success data in ref so it persists after modal closes
+      successDataRef.current = { title: formData.title };
+
+      // Close the modal first (hide it)
+      onClose();
+      
+      // Show success modal after a small delay to allow modal to close animation
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 300);
     } catch (error: any) {
       console.error('Error creating payment link:', error);
-      toast.error(error.message || 'Failed to create payment link');
+      toast.error(error.message || getTranslation('paymentLink.failedToCreatePaymentLink', 'Failed to create payment link'));
     } finally {
       setLoading(false);
     }
@@ -363,7 +381,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
   const copyToClipboard = () => {
     navigator.clipboard.writeText(generatedLink).then(() => {
       setCopied(true);
-      toast.success('Link copied!');
+      toast.success(getTranslation('paymentLink.linkCopied', 'Link copied!'));
       setTimeout(() => setCopied(false), 2000);
     });
   };
@@ -395,6 +413,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
   if (!isOpen) return null;
 
   return (
+    <>
     <AnimatePresence>
       <>
         {/* Backdrop */}
@@ -426,7 +445,7 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
           {step === 5 ? <X className="w-6 h-6 text-white" /> : step === 1 ? <X className="w-6 h-6 text-white" /> : <ArrowLeft className="w-6 h-6 text-white" />}
         </button>
         <h1 className="text-lg font-semibold text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          {step === 5 ? 'Link Ready' : step === 1 ? 'Create link' : step === 2 ? 'Set amount' : step === 3 ? 'Customer info' : 'Payment methods'}
+          {step === 5 ? getTranslation('paymentLink.linkReady', 'Link Ready!') : step === 1 ? getTranslation('paymentLink.createLink', 'Create Link') : step === 2 ? getTranslation('paymentLink.setAmount', 'Set Amount') : step === 3 ? getTranslation('paymentLink.customerInfo', 'Customer Info') : getTranslation('paymentLink.paymentMethods', 'Payment Methods')}
         </h1>
         <div className="w-6"></div>
       </div>
@@ -441,11 +460,11 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
             exit={{ opacity: 0, x: -20 }}
             transition={{ duration: 0.2 }}
           >
-            {step === 1 && <Step1Basic formData={formData} setFormData={setFormData} />}
-            {step === 2 && <Step2Amount formData={formData} setFormData={setFormData} existingItems={existingItems} addItem={addItem} removeItem={removeItem} currencySymbol={currencySymbol} />}
-            {step === 3 && <Step3Customer formData={formData} setFormData={setFormData} />}
-            {step === 4 && <Step4Payment formData={formData} availablePaymentMethods={availablePaymentMethods} togglePaymentMethod={togglePaymentMethod} />}
-            {step === 5 && <Step5Success generatedLink={generatedLink} copied={copied} copyToClipboard={copyToClipboard} formData={formData} handleClose={handleClose} onSuccess={onSuccess} currencySymbol={currencySymbol} finalAmount={finalAmount} />}
+            {step === 1 && <Step1Basic formData={formData} setFormData={setFormData} t={t} />}
+            {step === 2 && <Step2Amount formData={formData} setFormData={setFormData} existingItems={existingItems} addItem={addItem} removeItem={removeItem} currencySymbol={currencySymbol} t={t} />}
+            {step === 3 && <Step3Customer formData={formData} setFormData={setFormData} t={t} />}
+            {step === 4 && <Step4Payment formData={formData} availablePaymentMethods={availablePaymentMethods} togglePaymentMethod={togglePaymentMethod} t={t} />}
+            {step === 5 && <Step5Success generatedLink={generatedLink} copied={copied} copyToClipboard={copyToClipboard} formData={formData} handleClose={handleClose} onSuccess={onSuccess} currencySymbol={currencySymbol} finalAmount={finalAmount} brand={brand} t={t} />}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -461,38 +480,58 @@ export const MobilePaymentLinkModal: React.FC<MobilePaymentLinkModalProps> = ({
             className="relative z-10 w-full bg-white text-[#0A1F44] py-4 rounded-full font-semibold text-base hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
           >
-            {loading ? 'Creating...' : step === 4 ? 'Create Link' : 'Continue'}
+            {loading ? getTranslation('paymentLink.creating', 'Creating...') : step === 4 ? getTranslation('paymentLink.createLinkButton', 'Create Link') : getTranslation('paymentLink.continue', 'Continue')}
           </button>
         </div>
       )}
         </motion.div>
       </>
     </AnimatePresence>
+    
+    {/* Success Modal */}
+    <SuccessModal
+      isOpen={showSuccessModal}
+      title={getTranslation('paymentLink.linkCreatedSuccessfully', 'Payment Link Created Successfully')}
+      description={successDataRef.current ? getTranslation('paymentLink.linkReadyToShare', `Payment link for ${successDataRef.current.title} is ready to share`, { title: successDataRef.current.title }) : getTranslation('paymentLink.linkReadyToShare', 'Payment link is ready to share', { title: '' })}
+      onClose={() => {
+        setShowSuccessModal(false);
+        successDataRef.current = null;
+        onSuccess();
+      }}
+    />
+    </>
   );
 };
 
 // Step Components
 
-const Step1Basic = ({ formData, setFormData }: any) => (
+const Step1Basic = ({ formData, setFormData, t }: any) => {
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-3xl font-bold text-white mb-4" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        {formData.title || 'Payment Link'}
+        {formData.title || getTranslation('paymentLink.paymentLink', 'Payment Link')}
       </h2>
       <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        What's this payment for?
+        {getTranslation('paymentLink.whatsThisPaymentFor', "What's this payment for?")}
       </p>
     </div>
 
     <div>
       <label className="block text-sm font-medium text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Payment Title
+        {getTranslation('paymentLink.paymentTitle', 'Payment Title')}
       </label>
       <input
         type="text"
         value={formData.title}
         onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-        placeholder="e.g., Product Purchase"
+        placeholder={getTranslation('paymentLink.eGProductPurchase', 'e.g., Product Purchase')}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
@@ -500,13 +539,13 @@ const Step1Basic = ({ formData, setFormData }: any) => (
 
     <div>
       <label className="block text-sm font-medium text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Link Name (Optional)
+        {getTranslation('paymentLink.linkNameOptional', 'Link Name (Optional)')}
       </label>
       <input
         type="text"
         value={formData.linkName}
         onChange={(e) => setFormData({ ...formData, linkName: e.target.value.replace(/\s+/g, '-').toLowerCase() })}
-        placeholder="auto-generated from title"
+        placeholder={getTranslation('paymentLink.autoGeneratedFromTitle', 'Auto-generated from title')}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
@@ -514,21 +553,27 @@ const Step1Basic = ({ formData, setFormData }: any) => (
 
     <div>
       <label className="block text-sm font-medium text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Description (Optional)
+        {getTranslation('paymentLink.descriptionOptional', 'Description (Optional)')}
       </label>
       <textarea
         value={formData.description}
         onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-        placeholder="Add details about this payment"
+        placeholder={getTranslation('paymentLink.addDetailsAboutThisPayment', 'Add details about this payment')}
         rows={3}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none resize-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
     </div>
   </div>
-);
+  );
+};
 
-const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem, currencySymbol }: any) => {
+const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem, currencySymbol, t }: any) => {
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
   const [showItems, setShowItems] = useState(false);
   const [showCurrencyDropdown, setShowCurrencyDropdown] = useState(false);
   const totalAmount = formData.items.reduce((acc: number, item: any) => acc + (item.price * item.qty), 0);
@@ -569,7 +614,7 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
                     <span className="text-lg">{currency.symbol}</span>
                     <div className="text-left">
                       <div className="font-medium text-sm">{currency.value}</div>
-                      <div className="text-xs text-gray-500">{currency.label.split(' - ')[1]}</div>
+                      <div className="text-xs text-gray-500">{currency.label.includes(' - ') ? currency.label.split(' - ')[1] : currency.label}</div>
                     </div>
                   </div>
                   {currency.value === formData.currency && (
@@ -585,7 +630,7 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
       {/* Amount Input (Combined Display and Input) */}
       <div className="flex flex-col items-center mb-8">
         <p className="text-white/60 text-sm mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Amount
+          {getTranslation('paymentLink.amount', 'Amount')}
         </p>
         {formData.items.length === 0 ? (
           <div className="flex items-center gap-1" style={{ marginLeft: '5.5rem' }}>
@@ -621,7 +666,7 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
           <div className="flex items-center gap-3">
             <Package className="w-5 h-5 text-white" />
             <span className="font-medium text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-              {formData.items.length > 0 ? `Items (${formData.items.length})` : 'Add Items'}
+              {formData.items.length > 0 ? getTranslation('paymentLink.itemsCount', `Items (${formData.items.length})`, { count: formData.items.length }) : getTranslation('paymentLink.addItems', 'Add Items')}
             </span>
           </div>
           <ChevronDown className={`w-5 h-5 text-white transition-transform ${showItems ? 'rotate-180' : ''}`} />
@@ -653,7 +698,7 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
                   className="px-4 py-2 bg-white text-[#0A1F44] rounded-full text-sm font-medium hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
                 >
-                  {formData.items.find((i: any) => i.id === item.id) ? 'Added' : 'Add'}
+                  {formData.items.find((i: any) => i.id === item.id) ? getTranslation('paymentLink.added', 'Added') : getTranslation('paymentLink.addItem', 'Add Item')}
                 </button>
               </div>
             ))}
@@ -665,7 +710,7 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
       {formData.items.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm font-medium text-white/60 mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-            Selected Items
+            {getTranslation('paymentLink.selectedItems', 'Selected Items')}
           </p>
           {formData.items.map((item: any) => (
             <div key={item.id} className="flex items-center justify-between p-3 bg-white/10 rounded-2xl">
@@ -696,14 +741,21 @@ const Step2Amount = ({ formData, setFormData, existingItems, addItem, removeItem
   );
 };
 
-const Step3Customer = ({ formData, setFormData }: any) => (
+const Step3Customer = ({ formData, setFormData, t }: any) => {
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Customer Info
+        {getTranslation('paymentLink.customerInfo', 'Customer Info')}
       </h2>
       <p className="text-white/60 text-sm" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        Optional - customers can fill this when paying
+        {getTranslation('paymentLink.optionalCustomersCanFillWhenPaying', 'Optional - customers can fill when paying')}
       </p>
     </div>
 
@@ -712,7 +764,7 @@ const Step3Customer = ({ formData, setFormData }: any) => (
         type="text"
         value={formData.customer.name}
         onChange={(e) => setFormData({ ...formData, customer: { ...formData.customer, name: e.target.value } })}
-        placeholder="Full Name"
+        placeholder={getTranslation('paymentLink.fullName', 'Full Name')}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
@@ -723,7 +775,7 @@ const Step3Customer = ({ formData, setFormData }: any) => (
         type="email"
         value={formData.customer.email}
         onChange={(e) => setFormData({ ...formData, customer: { ...formData.customer, email: e.target.value } })}
-        placeholder="Email Address"
+        placeholder={getTranslation('paymentLink.emailAddress', 'Email Address')}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
@@ -734,19 +786,27 @@ const Step3Customer = ({ formData, setFormData }: any) => (
         type="tel"
         value={formData.customer.phone}
         onChange={(e) => setFormData({ ...formData, customer: { ...formData.customer, phone: e.target.value } })}
-        placeholder="Phone Number"
+        placeholder={getTranslation('paymentLink.phoneNumber', 'Phone Number')}
         className="w-full px-4 py-4 bg-white/10 rounded-2xl text-white placeholder:text-white/40 text-base focus:outline-none"
         style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
       />
     </div>
   </div>
-);
+  );
+};
 
-const Step4Payment = ({ formData, availablePaymentMethods, togglePaymentMethod }: any) => (
+const Step4Payment = ({ formData, availablePaymentMethods, togglePaymentMethod, t }: any) => {
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string) => {
+    const translated = t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+  
+  return (
   <div className="space-y-6 pt-8">
     <div className="text-center mb-8">
       <h2 className="text-2xl font-bold text-white mb-2" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-        How to pay
+        {getTranslation('paymentLink.howToPay', 'How to pay?')}
       </h2>
     </div>
 
@@ -768,7 +828,10 @@ const Step4Payment = ({ formData, availablePaymentMethods, togglePaymentMethod }
                 <CreditCard className="w-5 h-5 text-white" />
               </div>
               <span className="font-medium text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-                {PAYMENT_METHODS_MAP[method as keyof typeof PAYMENT_METHODS_MAP] || method}
+                {(() => {
+                  const translated = t(`paymentLink.paymentMethod.${method}`);
+                  return translated && translated !== `paymentLink.paymentMethod.${method}` ? translated : (PAYMENT_METHODS_MAP[method as keyof typeof PAYMENT_METHODS_MAP] || method);
+                })()}
               </span>
             </div>
             <ChevronRight className="w-5 h-5 text-white/60" />
@@ -777,27 +840,34 @@ const Step4Payment = ({ formData, availablePaymentMethods, togglePaymentMethod }
       })}
     </div>
   </div>
-);
+  );
+};
 
-const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handleClose, onSuccess, currencySymbol, finalAmount }: any) => {
+const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handleClose, onSuccess, currencySymbol, finalAmount, brand, t }: any) => {
   const [email, setEmail] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
 
+  // Helper function to safely get translations with fallbacks
+  const getTranslation = (key: string, fallback: string, params?: Record<string, string | number>) => {
+    const translated = params ? t(key, params) : t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
+
   const handleSendEmail = async () => {
     if (!email.trim()) {
-      toast.error('Please enter an email address');
+      toast.error(getTranslation('paymentLink.pleaseEnterEmailAddress', 'Please enter an email address'));
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-      toast.error('Please enter a valid email address');
+      toast.error(getTranslation('paymentLink.pleaseEnterValidEmailAddress', 'Please enter a valid email address'));
       return;
     }
 
     if (!generatedLink) {
-      toast.error('Payment link not available');
+      toast.error(getTranslation('paymentLink.paymentLinkNotAvailable', 'Payment link not available'));
       return;
     }
 
@@ -811,7 +881,7 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
         },
         body: JSON.stringify({
           customerEmail: email.trim(),
-          brandName: 'Your Business', // You might want to get this from context
+          brandName: brand?.name || getTranslation('paymentLink.yourBusiness', 'Your Business'),
           paymentLinkTitle: formData.title,
           paymentLinkUrl: generatedLink,
           amount: finalAmount,
@@ -826,11 +896,12 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
         throw new Error(result.error || 'Failed to send email');
       }
 
-      toast.success(`Payment link sent successfully to ${email}`);
+      const successMsg = getTranslation('paymentLink.paymentLinkSentSuccessfully', `Payment link sent successfully to ${email}`, { email });
+      toast.success(successMsg);
       setEmailSent(true);
     } catch (error: any) {
       console.error('Error sending email:', error);
-      toast.error(error.message || 'Failed to send email');
+      toast.error(error.message || getTranslation('paymentLink.failedToSendEmail', 'Failed to send email'));
     } finally {
       setSendingEmail(false);
     }
@@ -838,33 +909,34 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
 
   const handleShare = async () => {
     if (!generatedLink) {
-      toast.error('Payment link not available');
+      toast.error(getTranslation('paymentLink.paymentLinkNotAvailable', 'Payment link not available'));
       return;
     }
 
+    const requestText = getTranslation('paymentLink.paymentRequestFor', `Payment request for ${currencySymbol}${finalAmount.toFixed(2)} - ${formData.title}`, { amount: `${currencySymbol}${finalAmount.toFixed(2)}`, title: formData.title });
     const shareData = {
       title: formData.title,
-      text: `Payment request for ${currencySymbol}${finalAmount.toFixed(2)} - ${formData.title}`,
+      text: requestText,
       url: generatedLink
     };
 
     try {
       if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);
-        toast.success('Link shared successfully!');
+        toast.success(getTranslation('paymentLink.linkSharedSuccessfully', 'Link shared successfully'));
       } else {
         // Fallback: copy to clipboard
         await navigator.clipboard.writeText(generatedLink);
-        toast.success('Link copied to clipboard!');
+        toast.success(getTranslation('paymentLink.linkCopiedToClipboard', 'Link copied to clipboard'));
       }
     } catch (error) {
       console.error('Error sharing:', error);
       // Fallback: copy to clipboard
       try {
         await navigator.clipboard.writeText(generatedLink);
-        toast.success('Link copied to clipboard!');
+        toast.success(getTranslation('paymentLink.linkCopiedToClipboard', 'Link copied to clipboard'));
       } catch (clipboardError) {
-        toast.error('Unable to share or copy link');
+        toast.error(getTranslation('paymentLink.unableToShareOrCopyLink', 'Unable to share or copy link'));
       }
     }
   };
@@ -891,7 +963,7 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
       {/* Link Display */}
       <div className="bg-white/10 rounded-2xl p-4">
         <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Payment Link
+          {getTranslation('paymentLink.paymentLink', 'Payment Link')}
         </p>
         <div className="bg-white/5 rounded-xl p-3 mb-3 break-all">
           <p className="text-sm text-white" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
@@ -906,12 +978,12 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
           {copied ? (
             <>
               <Check className="w-5 h-5" />
-              Copied!
+              {getTranslation('paymentLink.copied', 'Copied!')}
             </>
           ) : (
             <>
               <Copy className="w-5 h-5" />
-              Copy Link
+              {getTranslation('paymentLink.copyLink', 'Copy Link')}
             </>
           )}
         </button>
@@ -920,12 +992,12 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
       {/* Email Section */}
       <div className="bg-white/10 rounded-2xl p-4">
         <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Send via Email
+          {getTranslation('paymentLink.sendViaEmail', 'Send via Email')}
         </p>
         <div className="space-y-3">
           <input
             type="email"
-            placeholder="Enter email address"
+            placeholder={getTranslation('paymentLink.enterEmailAddress', 'Enter email address')}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full px-4 py-3 bg-white/10 rounded-xl text-white placeholder:text-white/40 text-sm focus:outline-none"
@@ -947,17 +1019,17 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
             {sendingEmail ? (
               <>
                 <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                Sending...
+                {getTranslation('paymentLink.sending', 'Sending...')}
               </>
             ) : emailSent ? (
               <>
                 <Check className="w-4 h-4" />
-                Sent!
+                {getTranslation('paymentLink.sent', 'Sent!')}
               </>
             ) : (
               <>
                 <Send className="w-4 h-4" />
-                Send
+                {getTranslation('paymentLink.send', 'Send')}
               </>
             )}
           </button>
@@ -967,7 +1039,7 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
       {/* Share Section */}
       <div className="bg-white/10 rounded-2xl p-4">
         <p className="text-white/60 text-xs mb-3" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
-          Share Payment Link
+          {getTranslation('paymentLink.sharePaymentLink', 'Share Payment Link')}
         </p>
         <button
           onClick={handleShare}
@@ -975,7 +1047,7 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
           style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
         >
           <Share className="w-5 h-5" />
-          Share
+          {getTranslation('paymentLink.share', 'Share')}
         </button>
       </div>
 
@@ -989,7 +1061,7 @@ const Step5Success = ({ generatedLink, copied, copyToClipboard, formData, handle
           className="w-full bg-white/10 text-white py-4 rounded-full font-semibold hover:bg-white/15 transition-colors"
           style={{ fontFamily: 'Aeonik Pro, sans-serif' }}
         >
-          Done
+          {getTranslation('common.done', 'Done')}
         </button>
       </div>
     </div>

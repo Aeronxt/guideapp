@@ -1,10 +1,11 @@
 'use client'
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion, AnimatePresence } from 'framer-motion';
 import { AdminLayout } from '@/app/components/layout/AdminLayout';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useRouter } from 'next/navigation';
 import { 
   Loader2, 
@@ -52,6 +53,7 @@ import { useSupabaseQuery } from '@/hooks/use-data-fetch';
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useBottomNav } from '@/contexts/BottomNavContext';
 import type { Database } from '@/integrations/supabase/types';
+import { Capacitor } from '@capacitor/core';
 
 type Invoice = Database['public']['Tables']['invoices']['Row'];
 
@@ -191,7 +193,7 @@ const MobilePaymentLinksView = ({ onRefresh, onSelectLink }: { onRefresh: () => 
 
         return (
           <div key={period}>
-            <h3 className="text-sm font-semibold text-gray-900 mb-3">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
               {period}
             </h3>
             <div className="space-y-2">
@@ -199,23 +201,23 @@ const MobilePaymentLinksView = ({ onRefresh, onSelectLink }: { onRefresh: () => 
                 <div
                   key={link.id}
                   onClick={() => onSelectLink(link)}
-                  className="bg-white rounded-2xl p-4 border border-gray-100 active:scale-[0.98] transition-transform cursor-pointer"
+                  className="py-3 active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-emerald-50 flex items-center justify-center flex-shrink-0">
-                      <DollarSign className="text-emerald-600" size={20} />
+                    <div className="w-8 h-8 bg-gray-300 dark:bg-gray-800 rounded-lg flex items-center justify-center flex-shrink-0">
+                      <DollarSign className="text-gray-600 dark:text-gray-300 flex-shrink-0" size={20} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <p className="font-semibold text-gray-900 truncate">
+                        <p className="font-semibold text-gray-900 dark:text-white truncate">
                           {link.title || 'Payment Link'}
                         </p>
-                        <p className="font-semibold text-gray-900">
+                        <p className="font-semibold text-gray-900 dark:text-white">
                           {getCurrencySymbol()}{Number(link.amount || 0).toLocaleString()}
                         </p>
                       </div>
                       <div className="flex items-center justify-between mt-1">
-                        <p className="text-sm text-gray-500">
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
                           {new Date(link.created_at).toLocaleDateString()}
                         </p>
                         <Badge
@@ -247,6 +249,98 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
   const [selectedLink, setSelectedLink] = useState<any>(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
 
+  // Validate and hydrate checkout link products across all product tables
+  const fetchProductWithValidation = useCallback(async (link: any) => {
+    if (!link?.product_id || !profile?.brand_id) return null;
+
+    const candidateTypes = Array.from(new Set([
+      link.product_type,
+      'clothes',
+      'electronics',
+      'otheritems',
+      'other'
+    ].filter(Boolean)));
+
+    for (const productType of candidateTypes) {
+      let tableName: string | null = null;
+      let selectFields = '';
+
+      if (productType === 'electronics') {
+        tableName = 'products';
+        selectFields = 'id, product_name, name, sku, selling_price, base_price, product_images, brand_id';
+      } else if (productType === 'other' || productType === 'otheritems') {
+        tableName = 'otheritems';
+        selectFields = 'id, name, sku, selling_price, base_price, images, brand_id';
+      } else if (productType === 'clothes') {
+        tableName = 'clothes';
+        selectFields = 'id, name, sku, price, selling_price, image_url, images, brand_id';
+      }
+
+      if (!tableName) continue;
+
+      const { data, error } = await supabase
+        .from(tableName as any)
+        .select(selectFields)
+        .eq('id', link.product_id)
+        .eq('brand_id', profile.brand_id)
+        .single();
+
+      if (data) {
+        const productData = data as any;
+
+        if (productType === 'electronics') {
+          return {
+            product_type: productType,
+            product: {
+              id: productData.id,
+              name: productData.product_name || productData.name || 'Unnamed Product',
+              sku: productData.sku || '',
+              price: productData.selling_price || productData.base_price || 0,
+              image_url: productData.product_images && productData.product_images.length > 0
+                ? (typeof productData.product_images[0] === 'string'
+                    ? productData.product_images[0]
+                    : productData.product_images[0]?.url || productData.product_images[0]?.image_url)
+                : null
+            }
+          };
+        }
+
+        if (productType === 'other' || productType === 'otheritems') {
+          return {
+            product_type: productType,
+            product: {
+              id: productData.id,
+              name: productData.name || 'Unnamed Product',
+              sku: productData.sku || '',
+              price: productData.selling_price || productData.base_price || 0,
+              image_url: productData.images && productData.images.length > 0
+                ? (typeof productData.images[0] === 'string' ? productData.images[0] : null)
+                : null
+            }
+          };
+        }
+
+        // Default (clothes)
+        return {
+          product_type: productType,
+          product: {
+            id: productData.id,
+            name: productData.name || 'Unnamed Product',
+            sku: productData.sku || '',
+            price: productData.selling_price || productData.price || 0,
+            image_url: productData.image_url || (productData.images?.[0] ?? null)
+          }
+        };
+      }
+
+      if (error && error.code !== 'PGRST116') {
+        console.error(`Error fetching product (${productType}) for checkout link ${link.id}:`, error);
+      }
+    }
+
+    return null;
+  }, [profile?.brand_id]);
+
   useEffect(() => {
     const fetchCheckoutLinks = async () => {
       if (!profile?.brand_id) return;
@@ -264,42 +358,15 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
         // Fetch product details for each link
         const linksWithProducts = await Promise.all(
           (links || []).map(async (link) => {
-            if (link.product_id) {
-              // Check product_type to determine which table to query
-              const linkWithType = link as any;
-              const productType = linkWithType.product_type || 'clothes';
-              const tableName = productType === 'electronics' ? 'products' : 'clothes';
-              const selectFields = productType === 'electronics'
-                ? 'id, product_name, name, sku, selling_price, base_price, product_images'
-                : 'id, name, sku, price, selling_price, image_url';
-              
-              const { data: product, error: productError } = await supabase
-                .from(tableName)
-                .select(selectFields)
-                .eq('id', link.product_id)
-                .single();
+            if (!link.product_id) return link;
 
-              if (!productError && product) {
-                // Format product for consistent display
-                const productData = product as any;
-                const formattedProduct = productType === 'electronics'
-                  ? {
-                      id: productData.id,
-                      name: productData.product_name || productData.name || 'Unnamed Product',
-                      sku: productData.sku || '',
-                      price: productData.selling_price || productData.base_price || 0,
-                      image_url: productData.product_images && productData.product_images.length > 0
-                        ? (typeof productData.product_images[0] === 'string' 
-                            ? productData.product_images[0] 
-                            : productData.product_images[0]?.url || productData.product_images[0]?.image_url)
-                        : null
-                    }
-                  : productData;
-                
-                return { ...link, product: formattedProduct };
-              }
+            const validated = await fetchProductWithValidation(link);
+
+            if (validated?.product) {
+              return { ...link, product: validated.product, product_type: validated.product_type };
             }
-            return link;
+
+            return { ...link, product: null, product_type: link.product_type };
           })
         );
 
@@ -315,12 +382,11 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
   }, [profile?.brand_id]);
 
   const getCheckoutUrl = (link: any) => {
-    // Use the saved checkout_url from database if available
     if (link.checkout_url) {
       return link.checkout_url;
     }
-    // Fallback: Generate URL with correct format
-    return `https://spenspay.spensit.com/checkout/${link.brand_id}/${link.product_id}`;
+    const typeSegment = link.product_type === 'electronics' ? 'electronics/' : '';
+    return `https://spenspay.spensit.com/checkout/${typeSegment}${link.brand_id}/${link.product_id}`;
   };
 
   const copyToClipboard = async (link: any, e: React.MouseEvent) => {
@@ -383,7 +449,7 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
 
   const getPrice = (link: any) => {
     if (link.product) {
-      return link.product.selling_price || link.product.price || 0;
+      return link.product.price || link.product.selling_price || link.product.base_price || 0;
     }
     return 0;
   };
@@ -400,7 +466,7 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
     return (
       <div className="text-center py-12">
         <ShoppingBag className="mx-auto mb-3 text-gray-300" size={48} />
-        <p className="text-gray-500">No checkout links yet</p>
+        <p className="text-gray-500 dark:text-gray-400">No checkout links yet</p>
       </div>
     );
   }
@@ -428,7 +494,7 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
 
         return (
           <div key={period}>
-            <h3 className="text-sm font-semibold text-gray-900 mb-3">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
               {period}
             </h3>
             <div className="space-y-2">
@@ -436,7 +502,7 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
                 <div
                   key={link.id}
                   onClick={() => handleLinkClick(link)}
-                  className="bg-white rounded-2xl p-4 border border-gray-100 active:scale-[0.98] transition-transform cursor-pointer"
+                  className="py-3 active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <div className="flex items-center gap-3">
                     {link.product?.image_url ? (
@@ -446,47 +512,47 @@ const MobileCheckoutLinksView = ({ onRefresh }: { onRefresh: () => void }) => {
                         className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
                       />
                     ) : (
-                      <div className="w-12 h-12 rounded-xl bg-purple-50 flex items-center justify-center flex-shrink-0">
-                        <ShoppingBag className="text-purple-600" size={20} />
+                      <div className="w-12 h-12 rounded-xl bg-gray-300 dark:bg-gray-800 flex items-center justify-center flex-shrink-0">
+                        <ShoppingBag className="text-gray-600 dark:text-gray-300" size={20} />
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
                         <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-gray-900 truncate">
+                          <p className="font-semibold text-gray-900 dark:text-white truncate">
                             {link.product?.name || 'Product Not Found'}
                           </p>
-                          <p className="text-sm text-gray-500 truncate">
+                          <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
                             ID: {link.product_id?.slice(0, 8)}... • {formatAmount(getPrice(link))}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 ml-2">
                           <button
                             onClick={(e) => copyToClipboard(link, e)}
-                            className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+                            className="p-2 hover:bg-gray-300 dark:hover:bg-gray-700 rounded-full transition-colors"
                           >
                             {copiedId === link.id ? (
                               <Check className="text-green-600" size={16} />
                             ) : (
-                              <Copy className="text-gray-600" size={16} />
+                              <Copy className="text-gray-600 dark:text-gray-400" size={16} />
                             )}
                           </button>
                           <button
                             onClick={(e) => handleShareLink(link, e)}
-                            className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+                            className="p-2 hover:bg-gray-300 dark:hover:bg-gray-700 rounded-full transition-colors"
                             title="Share checkout link"
                           >
-                            <Send className="text-gray-600" size={16} />
+                            <Send className="text-gray-600 dark:text-gray-400" size={16} />
                           </button>
                         </div>
                       </div>
                       <div className="flex items-center justify-between mt-2">
-                        <p className="text-sm text-gray-500">
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
                           {new Date(link.created_at).toLocaleDateString()}
                         </p>
                         <Badge
                           variant="default"
-                          className="text-xs bg-purple-50 text-purple-700 border-purple-200"
+                          className="text-xs"
                         >
                           Active
                         </Badge>
@@ -525,6 +591,7 @@ export default function InvoicingPage() {
     const { setHideBottomNav } = useBottomNav();
     const router = useRouter();
     const prefersReducedMotion = useReducedMotion();
+    const { theme, mode, getThemeVideoPath } = useTheme();
     const [showInvoiceForm, setShowInvoiceForm] = useState(false);
     const [showPaymentLinkModal, setShowPaymentLinkModal] = useState(false);
     const [showCheckoutLinkModal, setShowCheckoutLinkModal] = useState(false);
@@ -541,7 +608,13 @@ export default function InvoicingPage() {
     const [loading, setLoading] = useState(false);
     const [refreshTrigger, setRefreshTrigger] = useState(0);
     const [isMobile, setIsMobile] = useState(false);
+    const isAndroid = Capacitor.getPlatform() === 'android';
     const [showFilterMenu, setShowFilterMenu] = useState(false);
+    
+    // Check if theme video is active on mobile
+    const videoPath = getThemeVideoPath(theme);
+    const hasThemeBackground = isMobile && videoPath && theme !== 'none';
+    const isDarkMode = mode === 'dark';
 
     // Check for mobile viewport
     useEffect(() => {
@@ -636,6 +709,7 @@ export default function InvoicingPage() {
 
     // Mobile-specific Revolut-style UI
     if (isMobile) {
+        const headerOffsetStyle = isAndroid ? { paddingTop: '20%' } : {};
         // Optimized 120fps animation configuration
         const smoothTransition = {
             type: 'spring' as const,
@@ -672,158 +746,374 @@ export default function InvoicingPage() {
 
         return (
             <AdminLayout>
-                <div className="min-h-screen bg-gray-50">
-                    {/* Mobile Header - Revolut Style */}
-                    <motion.div 
-                        className="bg-gray-50 sticky top-0 z-10 pt-safe"
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ ...smoothTransition, delay: 0 }}
-                        style={{ willChange: 'transform, opacity' }}
-                    >
-                        <div className="px-4 pt-4 pb-3">
-                            <div className="flex items-center justify-between mb-4">
-                                <h1 className="text-2xl font-bold text-gray-900">{t('invoicing.invoices')}</h1>
-                                <Button 
-                                    variant="ghost" 
-                                    size="sm"
-                                    onClick={() => setShowFilterMenu(!showFilterMenu)}
-                                    className="rounded-full w-10 h-10 p-0"
+                <div className={`min-h-screen ${hasThemeBackground ? 'bg-transparent' : (isDarkMode ? 'bg-black' : 'bg-gray-50')}`}>
+                    {hasThemeBackground ? (
+                        <motion.div 
+                            className="sticky top-0 z-10 mx-4 mt-4 mb-4"
+                            initial={{ opacity: 0, y: -20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ ...smoothTransition, delay: 0 }}
+                            style={{ willChange: 'transform, opacity', ...headerOffsetStyle }}
+                        >
+                            {/* Mobile Header */}
+                            <div className="px-6 pt-6 pb-2" style={headerOffsetStyle}>
+                                <div className="flex items-center justify-between mb-3">
+                                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('invoicing.invoices')}</h1>
+                                    <Button 
+                                        variant="ghost" 
+                                        size="sm"
+                                        onClick={() => setShowFilterMenu(!showFilterMenu)}
+                                        className="rounded-full w-10 h-10 p-0"
+                                    >
+                                        <Filter size={20} />
+                                    </Button>
+                                </div>
+                                
+                                {/* Search Bar */}
+                                <motion.div 
+                                    className="relative mb-0"
+                                    initial={{ opacity: 0, scale: 0.95 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    transition={{ ...smoothTransition, delay: 0.1 }}
+                                    style={{ willChange: 'transform, opacity' }}
                                 >
-                                    <Filter size={20} />
-                                </Button>
+                                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+                                    <Input
+                                        placeholder={t('invoicing.search')}
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        className="pl-10 bg-gray-400 dark:bg-gray-800 border-0 rounded-full h-11"
+                                    />
+                                </motion.div>
+
+                                {/* Filter Dropdown */}
+                                <AnimatePresence mode="wait">
+                                    {showFilterMenu && (
+                                        <motion.div
+                                            initial={{ opacity: 0, height: 0, y: -10 }}
+                                            animate={{ opacity: 1, height: "auto", y: 0 }}
+                                            exit={{ opacity: 0, height: 0, y: -10 }}
+                                            transition={{
+                                                duration: 0.2,
+                                                ease: [0.4, 0, 0.2, 1],
+                                                opacity: { duration: 0.15 },
+                                                height: { duration: 0.2 }
+                                            }}
+                                            className="overflow-hidden"
+                                        >
+                                            <div className="mt-3 p-3 bg-gray-400 dark:bg-gray-800 rounded-xl">
+                                                <motion.p
+                                                    initial={{ opacity: 0 }}
+                                                    animate={{ opacity: 1 }}
+                                                    transition={{ delay: 0.05, duration: 0.15 }}
+                                                    className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2"
+                                                >
+                                                    {t('invoicing.filterByStatus')}
+                                                </motion.p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {['all', 'paid', 'pending', 'overdue'].map((filter, index) => (
+                                                        <motion.button
+                                                            key={filter}
+                                                            initial={{ opacity: 0, scale: 0.9 }}
+                                                            animate={{ opacity: 1, scale: 1 }}
+                                                            transition={{
+                                                                delay: 0.1 + (index * 0.03),
+                                                                duration: 0.2,
+                                                                ease: [0.4, 0, 0.2, 1]
+                                                            }}
+                                                            onClick={() => {
+                                                                setStatusFilter(filter);
+                                                                setShowFilterMenu(false);
+                                                            }}
+                                                            className={`px-4 py-2 rounded-full text-sm font-medium capitalize transition-all ${
+                                                                statusFilter === filter
+                                                                    ? "bg-gray-800 dark:bg-gray-700 text-white"
+                                                                    : "bg-gray-600 dark:bg-gray-700 text-white"
+                                                            }`}
+                                                            whileTap={{ scale: 0.95 }}
+                                                        >
+                                                            {t(`invoicing.${filter}`)}
+                                                        </motion.button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
                             </div>
-                            
-                            {/* Search Bar */}
+
+                            {/* Action Buttons */}
                             <motion.div 
-                                className="relative mb-3"
-                                initial={{ opacity: 0, scale: 0.95 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                transition={{ ...smoothTransition, delay: 0.1 }}
+                                className="px-4 pt-6 pb-4"
+                                custom="bottom"
+                                variants={cardVariants}
+                                initial="hidden"
+                                animate="visible"
+                                transition={{ ...smoothTransition, delay: 0.2 }}
                                 style={{ willChange: 'transform, opacity' }}
                             >
-                                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                                <Input
-                                    placeholder={t('invoicing.search')}
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="pl-10 bg-gray-100 border-0 rounded-xl h-11"
-                                />
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreateInvoice}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.newInvoice')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreateCheckoutLink}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.checkoutLink')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreatePaymentLink}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.paymentLink')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Upload size={18} />
+                                        {t('invoicing.import')}
+                                    </Button>
+                                </div>
                             </motion.div>
 
                             {/* Toggle Tabs */}
                             <motion.div 
-                                className="flex gap-2"
+                                className="px-4 pt-2 pb-6"
                                 initial={{ opacity: 0, y: 20 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                transition={{ ...smoothTransition, delay: 0.15 }}
+                                transition={{ ...smoothTransition, delay: 0.25 }}
                                 style={{ willChange: 'transform, opacity' }}
                             >
-                                <button
-                                    onClick={() => setActiveTab("invoices")}
-                                    className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
-                                        activeTab === "invoices"
-                                            ? "bg-gray-900 text-white"
-                                            : "bg-gray-100 text-gray-600"
-                                    }`}
-                                >
-                                    {t('invoicing.invoices')} ({analytics.totalInvoices})
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab("payment-links")}
-                                    className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
-                                        activeTab === "payment-links"
-                                            ? "bg-gray-900 text-white"
-                                            : "bg-gray-100 text-gray-600"
-                                    }`}
-                                >
-                                    {t('invoicing.paymentLinks')}
-                                </button>
-                                <button
-                                    onClick={() => setActiveTab("checkout-links")}
-                                    className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
-                                        activeTab === "checkout-links"
-                                            ? "bg-gray-900 text-white"
-                                            : "bg-gray-100 text-gray-600"
-                                    }`}
-                                >
-                                    {t('invoicing.checkoutLinks')}
-                                </button>
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={() => setActiveTab("invoices")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "invoices"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.invoices')}
+                                    </button>
+                                    <button
+                                        onClick={() => setActiveTab("payment-links")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "payment-links"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.paymentLinks')}
+                                    </button>
+                                    <button
+                                        onClick={() => setActiveTab("checkout-links")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "checkout-links"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.checkoutLinks')}
+                                    </button>
+                                </div>
+                            </motion.div>
+                        </motion.div>
+                    ) : (
+                        <>
+                            {/* Mobile Header - Revolut Style */}
+                            <motion.div 
+                                className="sticky top-0 z-10"
+                                initial={{ opacity: 0, y: -20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ ...smoothTransition, delay: 0 }}
+                                style={{ willChange: 'transform, opacity', ...headerOffsetStyle }}
+                            >
+                                <div className="px-6 pt-1 pb-2" style={headerOffsetStyle}>
+                                    <div className="flex items-center justify-between mb-3">
+                                        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('invoicing.invoices')}</h1>
+                                        <Button 
+                                            variant="ghost" 
+                                            size="sm"
+                                            onClick={() => setShowFilterMenu(!showFilterMenu)}
+                                            className="rounded-full w-10 h-10 p-0"
+                                        >
+                                            <Filter size={20} />
+                                        </Button>
+                                    </div>
+                                    
+                                    {/* Search Bar */}
+                                    <motion.div 
+                                        className="relative mb-0"
+                                        initial={{ opacity: 0, scale: 0.95 }}
+                                        animate={{ opacity: 1, scale: 1 }}
+                                        transition={{ ...smoothTransition, delay: 0.1 }}
+                                        style={{ willChange: 'transform, opacity' }}
+                                    >
+                                        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+                                        <Input
+                                            placeholder={t('invoicing.search')}
+                                            value={searchTerm}
+                                            onChange={(e) => setSearchTerm(e.target.value)}
+                                            className="pl-10 bg-gray-100 border-0 rounded-full h-11"
+                                        />
+                                    </motion.div>
+
+                                    {/* Filter Dropdown */}
+                                    <AnimatePresence mode="wait">
+                                        {showFilterMenu && (
+                                            <motion.div
+                                                initial={{ opacity: 0, height: 0, y: -10 }}
+                                                animate={{ opacity: 1, height: "auto", y: 0 }}
+                                                exit={{ opacity: 0, height: 0, y: -10 }}
+                                                transition={{
+                                                    duration: 0.2,
+                                                    ease: [0.4, 0, 0.2, 1],
+                                                    opacity: { duration: 0.15 },
+                                                    height: { duration: 0.2 }
+                                                }}
+                                                className="overflow-hidden"
+                                            >
+                                                <div className="mt-3 p-3 bg-gray-400 dark:bg-gray-800 rounded-xl">
+                                                    <motion.p
+                                                        initial={{ opacity: 0 }}
+                                                        animate={{ opacity: 1 }}
+                                                        transition={{ delay: 0.05, duration: 0.15 }}
+                                                        className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2"
+                                                    >
+                                                        {t('invoicing.filterByStatus')}
+                                                    </motion.p>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {['all', 'paid', 'pending', 'overdue'].map((filter, index) => (
+                                                            <motion.button
+                                                                key={filter}
+                                                                initial={{ opacity: 0, scale: 0.9 }}
+                                                                animate={{ opacity: 1, scale: 1 }}
+                                                                transition={{
+                                                                    delay: 0.1 + (index * 0.03),
+                                                                    duration: 0.2,
+                                                                    ease: [0.4, 0, 0.2, 1]
+                                                                }}
+                                                                onClick={() => {
+                                                                    setStatusFilter(filter);
+                                                                    setShowFilterMenu(false);
+                                                                }}
+                                                                className={`px-4 py-2 rounded-full text-sm font-medium capitalize transition-all ${
+                                                                    statusFilter === filter
+                                                                        ? "bg-gray-900 text-white"
+                                                                        : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                                                                }`}
+                                                                whileTap={{ scale: 0.95 }}
+                                                            >
+                                                                {t(`invoicing.${filter}`)}
+                                                            </motion.button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
                             </motion.div>
 
-                            {/* Filter Dropdown */}
-                            {showFilterMenu && (
-                                <div className="mt-3 p-3 bg-gray-100 rounded-xl">
-                                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">
-                                        {t('invoicing.filterByStatus')}
-                                    </p>
-                                    <div className="flex flex-wrap gap-2">
-                                        {['all', 'paid', 'pending', 'overdue'].map((filter) => (
-                                            <button
-                                                key={filter}
-                                                onClick={() => {
-                                                    setStatusFilter(filter);
-                                                    setShowFilterMenu(false);
-                                                }}
-                                                className={`px-4 py-2 rounded-full text-sm font-medium capitalize transition-all ${
-                                                    statusFilter === filter
-                                                        ? "bg-gray-900 text-white"
-                                                        : "bg-white text-gray-700"
-                                                }`}
-                                            >
-                                                {t(`invoicing.${filter}`)}
-                                            </button>
-                                        ))}
-                                    </div>
+                            {/* Action Buttons */}
+                            <motion.div 
+                                className="px-4 pt-6 pb-4"
+                                custom="bottom"
+                                variants={cardVariants}
+                                initial="hidden"
+                                animate="visible"
+                                transition={{ ...smoothTransition, delay: 0.2 }}
+                                style={{ willChange: 'transform, opacity' }}
+                            >
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreateInvoice}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.newInvoice')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreateCheckoutLink}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.checkoutLink')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCreatePaymentLink}
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Plus size={18} />
+                                        {t('invoicing.paymentLink')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        className="h-12 gap-2 rounded-full border-0 bg-gray-700 dark:bg-gray-800 text-white font-medium hover:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        <Upload size={18} />
+                                        {t('invoicing.import')}
+                                    </Button>
                                 </div>
-                            )}
-                        </div>
-                    </motion.div>
+                            </motion.div>
 
-                    {/* Action Buttons */}
-                    <motion.div 
-                        className="px-4 py-4 bg-gray-50"
-                        custom="bottom"
-                        variants={cardVariants}
-                        initial="hidden"
-                        animate="visible"
-                        transition={{ ...smoothTransition, delay: 0.2 }}
-                        style={{ willChange: 'transform, opacity' }}
-                    >
-                        <div className="grid grid-cols-2 gap-2">
-                            <Button
-                                variant="outline"
-                                onClick={handleCreateInvoice}
-                                className="h-12 gap-2 rounded-full border-gray-200 font-medium"
+                            {/* Toggle Tabs */}
+                            <motion.div 
+                                className="px-4 pt-2 pb-4"
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ ...smoothTransition, delay: 0.25 }}
+                                style={{ willChange: 'transform, opacity' }}
                             >
-                                <Plus size={18} />
-                                {t('invoicing.newInvoice')}
-                            </Button>
-                            <Button
-                                variant="outline"
-                                onClick={handleCreatePaymentLink}
-                                className="h-12 gap-2 rounded-full border-blue-200 text-blue-600 font-medium"
-                            >
-                                <Plus size={18} />
-                                {t('invoicing.paymentLink')}
-                            </Button>
-                            <Button
-                                variant="outline"
-                                onClick={handleCreateCheckoutLink}
-                                className="h-12 gap-2 rounded-full border-emerald-200 text-emerald-600 font-medium"
-                            >
-                                <Plus size={18} />
-                                {t('invoicing.checkoutLink')}
-                            </Button>
-                            <Button
-                                variant="outline"
-                                className="h-12 gap-2 rounded-full border-gray-200 font-medium"
-                            >
-                                <Upload size={18} />
-                                {t('invoicing.import')}
-                            </Button>
-                        </div>
-                    </motion.div>
+                                <div className="flex gap-2">
+                                    <button
+                                        onClick={() => setActiveTab("invoices")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "invoices"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.invoices')}
+                                    </button>
+                                    <button
+                                        onClick={() => setActiveTab("payment-links")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "payment-links"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.paymentLinks')}
+                                    </button>
+                                    <button
+                                        onClick={() => setActiveTab("checkout-links")}
+                                        className={`flex-1 py-2 px-3 rounded-full text-xs font-medium transition-all ${
+                                            activeTab === "checkout-links"
+                                                ? "bg-gray-900 text-white"
+                                                : "bg-gray-300 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                        }`}
+                                    >
+                                        {t('invoicing.checkoutLinks')}
+                                    </button>
+                                </div>
+                            </motion.div>
+                        </>
+                    )}
 
                     {/* Content Area */}
                     <motion.div 
@@ -833,6 +1123,7 @@ export default function InvoicingPage() {
                         transition={{ ...smoothTransition, delay: 0.25 }}
                         style={{ willChange: 'opacity' }}
                     >
+                        <div className="backdrop-blur-xl bg-white/70 dark:bg-gray-800/70 rounded-3xl p-4 border-0">
                         {activeTab === "invoices" ? (
                             <div className="space-y-4">
                                 {loading ? (
@@ -842,7 +1133,7 @@ export default function InvoicingPage() {
                                 ) : invoices.length === 0 ? (
                                     <div className="text-center py-12">
                                         <FileText className="mx-auto mb-3 text-gray-300" size={48} />
-                                        <p className="text-gray-500">{t('invoicing.noInvoicesYet')}</p>
+                                        <p className="text-gray-500 dark:text-gray-400">{t('invoicing.noInvoicesYet')}</p>
                                         <Button
                                             onClick={handleCreateInvoice}
                                             className="mt-4 rounded-full"
@@ -880,7 +1171,7 @@ export default function InvoicingPage() {
 
                                             return (
                                                 <div key={period}>
-                                                    <h3 className="text-sm font-semibold text-gray-900 mb-3">
+                                                    <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
                                                         {period}
                                                     </h3>
                                                     <div className="space-y-2">
@@ -891,27 +1182,27 @@ export default function InvoicingPage() {
                                                                     setSelectedInvoiceForDetails(invoice);
                                                                     setShowInvoiceDetailsModal(true);
                                                                 }}
-                                                                className="bg-white rounded-2xl p-4 border border-gray-100 active:scale-[0.98] transition-transform cursor-pointer"
+                                                                className="py-3 active:scale-[0.98] transition-transform cursor-pointer"
                                                                 initial={{ opacity: 0, y: 20 }}
                                                                 animate={{ opacity: 1, y: 0 }}
                                                                 transition={{ ...smoothTransition, delay: 0.3 + (index * 0.05) }}
                                                                 style={{ willChange: 'transform, opacity' }}
                                                             >
                                                                 <div className="flex items-center gap-3">
-                                                                    <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center flex-shrink-0">
-                                                                        <FileText className="text-blue-600" size={20} />
+                                                                    <div className="w-8 h-8 bg-gray-300 dark:bg-gray-800 rounded-lg flex items-center justify-center flex-shrink-0">
+                                                                        <FileText className="text-gray-600 dark:text-gray-300 flex-shrink-0" size={20} />
                                                                     </div>
                                                                     <div className="flex-1 min-w-0">
                                                                         <div className="flex items-center justify-between">
-                                                                            <p className="font-semibold text-gray-900 truncate">
+                                                                            <p className="font-semibold text-gray-900 dark:text-white truncate">
                                                                                 {invoice.invoice_number || `INV-${invoice.id?.slice(0, 8)}`}
                                                                             </p>
-                                                                            <p className="font-semibold text-gray-900">
+                                                                            <p className="font-semibold text-gray-900 dark:text-white">
                                                                                 {getCurrencySymbol()}{Number(invoice.price).toLocaleString()}
                                                                             </p>
                                                                         </div>
                                                                         <div className="flex items-center justify-between mt-1">
-                                                                            <p className="text-sm text-gray-500 truncate">
+                                                                            <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
                                                                                 {invoice.customer_name || t('invoicing.noCustomerName')}
                                                                             </p>
                                                                             <Badge
@@ -944,8 +1235,9 @@ export default function InvoicingPage() {
                                 }}
                             />
                         ) : (
-                            <MobileCheckoutLinksView onRefresh={handleSuccess} />
+                            <MobileCheckoutLinksView onRefresh={handleSuccess}                             />
                         )}
+                        </div>
                     </motion.div>
                 </div>
 
@@ -1028,7 +1320,7 @@ export default function InvoicingPage() {
                 <div className="max-w-screen-2xl mx-auto p-6 space-y-8">
                     
                     {/* Enhanced Page Header */}
-                    <FadeInUp className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+                    <FadeInUp className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
                         <div className="p-8">
                             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
                                 <div className="space-y-2">
@@ -1047,7 +1339,7 @@ export default function InvoicingPage() {
                                             placeholder={t('invoicing.searchInvoices')}
                                             value={searchTerm}
                                             onChange={(e) => setSearchTerm(e.target.value)}
-                                            className="pl-10 w-64 bg-gray-50 border-gray-200 focus:bg-white rounded-full"
+                                            className="pl-10 w-64 bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 focus:bg-white dark:focus:bg-gray-800 rounded-full"
                                         />
                                     </div>
                                     
@@ -1131,9 +1423,9 @@ export default function InvoicingPage() {
 
                     {/* Main Content with Tabs */}
                     <FadeInUp delay={200}>
-                        <Card className="border-gray-100 shadow-sm rounded-2xl">
+                        <Card className="border-gray-100 dark:border-gray-700 shadow-sm rounded-2xl">
                             <Tabs value={activeTab} onValueChange={setActiveTab}>
-                                <CardHeader className="border-b border-gray-100 bg-gray-50/50">
+                                <CardHeader className="border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
                                     <div className="flex flex-col gap-4">
                                         {/* Tabs - Full width on mobile, scrollable */}
                                         <div className="w-full overflow-x-auto">

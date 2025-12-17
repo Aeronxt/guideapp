@@ -15,18 +15,15 @@ export function BottomNavProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const previousPathnameRef = useRef<string>(pathname);
   
-  // Reset hideBottomNav state to false on initial mount
-  // This ensures the nav bar starts in the correct state after page load/refresh
-  useEffect(() => {
-    setHideBottomNav(false);
-  }, []);
+  // Paths that should have the bottom nav hidden by default
+  const pathsWithHiddenNav = ['/profile'];
   
-  // Reset hideBottomNav when pathname actually changes (not just on mount)
-  // This ensures the nav bar doesn't get stuck in a hidden state when navigating
+  // Set hideBottomNav based on pathname
+  // This ensures the nav bar state is correct when navigating
   useEffect(() => {
-    if (previousPathnameRef.current !== pathname && previousPathnameRef.current !== null) {
-      setHideBottomNav(false);
-    }
+    const shouldHide = pathsWithHiddenNav.includes(pathname);
+    // Set based on current path - this handles both initial mount and navigation
+    setHideBottomNav(shouldHide);
     previousPathnameRef.current = pathname;
   }, [pathname]);
 

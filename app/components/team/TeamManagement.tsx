@@ -7,6 +7,9 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { MobileTeamView } from './MobileTeamView';
 import { MoreHorizontal, Edit, Trash2, MessageSquare, Phone, Plus, Settings, X, Shield, Users, Package, DollarSign, Eye, MapPin, Mail, Briefcase, ChevronDown, ChevronUp } from 'lucide-react';
 import { Tables } from '@/integrations/supabase/types';
+import { supabase } from '@/integrations/supabase/client';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 
 type Profile = Tables<'profiles'>;
 
@@ -482,6 +485,64 @@ export default function TeamManagement() {
     setCurrentUser(null);
   };
 
+  const handleAddDeviceToken = async () => {
+    try {
+      if (!profile?.id || !profile?.brand_id) {
+        toast({
+          title: "Error",
+          description: "User ID or Brand ID is missing",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('device_tokens')
+        .insert({
+          user_id: profile.id,
+          brand_id: profile.brand_id,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        toast({
+          title: "Error",
+          description: error.message || "Failed to create device token entry",
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Success",
+          description: "Device token entry created successfully",
+        });
+        
+        // Open the link with brand_id, user_id, and the new entry's id
+        if (data?.id) {
+          const link = `https://my.spensit.com/team/${profile.brand_id}/${profile.id}/${data.id}`;
+          
+          // Use Capacitor Browser for native platforms (iOS/Android) with slide-up style
+          if (Capacitor.isNativePlatform()) {
+            await Browser.open({
+              url: link,
+              presentationStyle: 'popover',
+              toolbarColor: '#ffffff',
+            });
+          } else {
+            // Fallback for web - open in new tab
+            window.open(link, '_blank');
+          }
+        }
+      }
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to create device token entry",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleAddUser = async (newUserData: { email: string, role: string }) => {
     try {
       const { data, error } = await inviteUserToBrand(newUserData.email.trim(), newUserData.role);
@@ -604,7 +665,7 @@ export default function TeamManagement() {
           teamMembers={teamMembers}
           currentUserId={profile?.id}
           canManage={canManageTeam}
-          onInvite={() => setIsAddModalOpen(true)}
+          onInvite={handleAddDeviceToken}
           onRemove={handleRemoveUser}
           onPermissions={handleOpenPermissionsModal}
           loading={loading}
@@ -645,7 +706,7 @@ export default function TeamManagement() {
           <div className="flex items-center space-x-3 mt-4 sm:mt-0">
             {canManageTeam && (
               <button 
-                onClick={() => setIsAddModalOpen(true)} 
+                onClick={handleAddDeviceToken} 
                 className="flex items-center justify-center bg-blue-600 text-white font-semibold px-5 py-2.5 rounded-full hover:bg-blue-700 transition-all duration-200 ease-in-out shadow-sm hover:shadow-md"
               >
                 <Plus size={18} className="mr-2" />

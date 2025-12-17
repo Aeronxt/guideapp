@@ -30,9 +30,11 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from "@/hooks/use-toast";
 import { useCurrency } from '@/contexts/CurrencyContext';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useHapticFeedback } from '@/hooks/use-haptic-feedback';
-import { CustomerBrowser } from '@/app/components/customers/CustomerBrowser';
 import { updateCustomerPurchaseTracking } from '@/lib/customer-tracking';
+import { OrderCreatedSuccessModal } from '@/app/components/orders/OrderCreatedSuccessModal';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ClothingItem {
   id: string;
@@ -165,7 +167,13 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
   const { toast } = useToast();
   const { formatAmount } = useCurrency();
   const { brand } = useAuth();
+  const { theme, getThemeVideoPath, mode } = useTheme();
   const { triggerSuccess } = useHapticFeedback();
+  const { t } = useLanguage();
+  
+  // Check if theme video is active
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = videoPath && theme !== 'none';
 
   // Step management
   const [currentStep, setCurrentStep] = useState(0);
@@ -199,16 +207,24 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [showCustomerBrowser, setShowCustomerBrowser] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showOrderSuccessModal, setShowOrderSuccessModal] = useState(false);
+  const [createdOrderCount, setCreatedOrderCount] = useState(0);
+  const [createdOrderCustomerName, setCreatedOrderCustomerName] = useState<string>('');
+  
+  // Customer browser state
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [customerSearchTerm, setCustomerSearchTerm] = useState('');
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
 
   // Calculate totals
   const subtotal = orderItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const total = subtotal - discount + shippingCost;
 
   const steps = [
-    { id: 'items', label: 'Products', icon: ShoppingBag },
-    { id: 'customer', label: 'Customer', icon: Users },
-    { id: 'details', label: 'Details', icon: FileText },
-    { id: 'review', label: 'Review', icon: Check }
+    { id: 'items', label: t('createOrder.products'), icon: ShoppingBag },
+    { id: 'customer', label: t('createOrder.customer'), icon: Users },
+    { id: 'details', label: t('createOrder.details'), icon: FileText },
+    { id: 'review', label: t('createOrder.review'), icon: Check }
   ];
 
   useEffect(() => {
@@ -216,6 +232,36 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
       fetchProducts();
     }
   }, [brand]);
+
+  useEffect(() => {
+    if (showCustomerBrowser && brand?.id) {
+      fetchCustomers();
+    }
+  }, [showCustomerBrowser, brand?.id]);
+
+  const fetchCustomers = async () => {
+    if (!brand?.id) return;
+    
+    try {
+      setLoadingCustomers(true);
+      const { data, error } = await supabase
+        .from('clientcustomers')
+        .select('*')
+        .eq('brand_id', brand.id)
+        .order('customer_name', { ascending: true });
+
+      if (error) {
+        console.error('Error fetching customers:', error);
+        return;
+      }
+
+      setCustomers(data || []);
+    } catch (error) {
+      console.error('Error fetching customers:', error);
+    } finally {
+      setLoadingCustomers(false);
+    }
+  };
 
   const fetchProducts = async () => {
     if (!brand?.id) return;
@@ -343,8 +389,8 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
     }
     
     toast({
-      title: "Product Added",
-      description: `${product.name} added to order`
+      title: t('createOrder.productAdded'),
+      description: `${product.name} ${t('createOrder.addedToOrder')}`
     });
   };
 
@@ -371,16 +417,16 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
     });
     setShowCustomerBrowser(false);
     toast({
-      title: "Customer Selected",
-      description: `${customer.customer_name || 'Customer'} details loaded`
+      title: t('createOrder.customerSelected'),
+      description: `${customer.customer_name || 'Customer'} ${t('createOrder.detailsLoaded')}`
     });
   };
 
   const handleSubmit = async () => {
     if (orderItems.length === 0) {
       toast({
-        title: "Error",
-        description: "Please add at least one product",
+        title: t('createOrder.error'),
+        description: t('createOrder.pleaseAddAtLeastOneProduct'),
         variant: "destructive"
       });
       return;
@@ -388,8 +434,8 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
 
     if (!customerInfo.name || !customerInfo.phone) {
       toast({
-        title: "Error",
-        description: "Please fill in customer details",
+        title: t('createOrder.error'),
+        description: t('createOrder.pleaseFillInCustomerDetails'),
         variant: "destructive"
       });
       return;
@@ -541,9 +587,17 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
       await triggerSuccess();
 
       toast({
-        title: "Success",
-        description: "Order created successfully"
+        title: t('createOrder.orderCreatedSuccessfully'),
+        description: t('createOrder.orderCreatedSuccessfully')
       });
+
+      // Store customer name before showing modal
+      const customerNameForModal = customerInfo.name;
+
+      // Show success modal
+      setCreatedOrderCount(orders.length);
+      setCreatedOrderCustomerName(customerNameForModal);
+      setShowOrderSuccessModal(true);
 
       // Call the onSubmit callback if provided
       if (onSubmit) {
@@ -555,18 +609,13 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
         });
       }
 
-      // Close the modal if onClose is provided
-      if (onClose) {
-        onClose();
-      } else {
-        // Fallback to navigation if no onClose callback
-        router.push('/orders');
-      }
+      // Close the modal if onClose is provided (but wait for success modal to close first)
+      // The success modal's onClose will handle navigation
     } catch (error) {
       console.error('Error creating order:', error);
       toast({
-        title: "Error",
-        description: error instanceof Error ? error.message : "Failed to create order",
+        title: t('createOrder.error'),
+        description: error instanceof Error ? error.message : t('createOrder.failedToCreateOrder'),
         variant: "destructive"
       });
     } finally {
@@ -611,7 +660,7 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-gray-50 z-50 flex flex-col" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+    <div className={`fixed inset-0 z-50 flex flex-col ${hasThemeBackground ? 'bg-transparent' : 'bg-gray-50 dark:bg-black'}`} style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
       {/* Header */}
       <motion.div 
         className="bg-transparent pt-safe-ios"
@@ -623,12 +672,12 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
           <div className="flex items-center justify-between mb-4">
             <motion.button
               onClick={() => onClose ? onClose() : router.back()}
-              className="p-2 rounded-full hover:bg-gray-100 active:bg-gray-200"
+              className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700"
               whileTap={{ scale: 0.95 }}
             >
-              <ArrowLeft className="w-6 h-6 text-gray-900" />
+              <ArrowLeft className="w-6 h-6 text-gray-900 dark:text-white" />
             </motion.button>
-            <h1 className="text-lg font-bold text-gray-900">Create Order</h1>
+            <h1 className="text-lg font-bold text-gray-900 dark:text-white">{t('createOrder.title')}</h1>
             <div className="w-10" /> {/* Spacer */}
           </div>
 
@@ -646,10 +695,10 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                     onClick={() => goToStep(index)}
                     className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
                       index === currentStep
-                        ? 'bg-black text-white'
+                        ? 'bg-black dark:bg-white text-white dark:text-gray-900'
                         : index < currentStep
                         ? 'bg-green-500 text-white'
-                        : 'bg-gray-200 text-gray-400'
+                        : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500'
                     }`}
                     whileTap={{ scale: 0.9 }}
                   >
@@ -660,15 +709,15 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                     )}
                   </motion.button>
                   <span className={`text-xs mt-1 font-medium ${
-                    index === currentStep ? 'text-black' : 'text-gray-400'
+                    index === currentStep ? 'text-black dark:text-white' : 'text-gray-400 dark:text-gray-500'
                   }`}>
                     {step.label}
                   </span>
                 </motion.div>
                 {index < steps.length - 1 && (
-                  <div className="flex-1 h-0.5 bg-gray-200 mx-2 mb-6">
+                  <div className="flex-1 h-0.5 bg-gray-200 dark:bg-gray-700 mx-2 mb-6">
                     <motion.div
-                      className="h-full bg-black"
+                      className="h-full bg-black dark:bg-white"
                       initial={{ width: 0 }}
                       animate={{ width: index < currentStep ? '100%' : '0%' }}
                       transition={swiftTransition}
@@ -703,31 +752,31 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.2 }}
                 >
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
                     <div className="flex items-center justify-between mb-4">
-                      <h2 className="text-xl font-bold text-gray-900">Order Items</h2>
+                      <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('createOrder.orderItems')}</h2>
                       <motion.button
                         onClick={() => setShowProductBrowser(true)}
-                        className="px-4 py-2 bg-black text-white rounded-full text-sm font-medium flex items-center gap-2"
+                        className="px-4 py-2 bg-black dark:bg-white text-white dark:text-gray-900 rounded-full text-sm font-medium flex items-center gap-2"
                         whileTap={{ scale: 0.95 }}
                       >
                         <Plus className="w-4 h-4" />
-                        Add Product
+                        {t('createOrder.addProduct')}
                       </motion.button>
                     </div>
 
                     {orderItems.length === 0 ? (
                       <div className="text-center py-12">
-                        <ShoppingBag className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                        <p className="text-gray-500 mb-2">No items added</p>
-                        <p className="text-sm text-gray-400">Tap "Add Product" to get started</p>
+                        <ShoppingBag className="w-16 h-16 text-gray-300 dark:text-gray-600 mx-auto mb-4" />
+                        <p className="text-gray-500 dark:text-gray-400 mb-2">{t('createOrder.noItemsAdded')}</p>
+                        <p className="text-sm text-gray-400 dark:text-gray-500">{t('createOrder.tapAddProduct')}</p>
                       </div>
                     ) : (
                       <div className="space-y-3">
                         {orderItems.map((item, index) => (
                           <motion.div
                             key={index}
-                            className="flex items-center gap-3 p-3 bg-gray-50 rounded-2xl"
+                            className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700 rounded-2xl"
                             initial={{ opacity: 0, x: -20 }}
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ delay: index * 0.05 }}
@@ -740,39 +789,39 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                               />
                             )}
                             <div className="flex-1 min-w-0">
-                              <h3 className="font-semibold text-gray-900 truncate">{item.name}</h3>
+                              <h3 className="font-semibold text-gray-900 dark:text-white truncate">{item.name}</h3>
                               {item.color && (
-                                <span className="text-xs text-gray-500">Color: {item.color}</span>
+                                <span className="text-xs text-gray-500 dark:text-gray-400">{t('createOrder.color')}: {item.color}</span>
                               )}
                               {item.size && (
-                                <span className="text-xs text-gray-500 ml-2">Size: {item.size}</span>
+                                <span className="text-xs text-gray-500 dark:text-gray-400 ml-2">{t('createOrder.size')}: {item.size}</span>
                               )}
-                              <p className="text-sm font-medium text-gray-900 mt-1">
+                              <p className="text-sm font-medium text-gray-900 dark:text-white mt-1">
                                 {formatAmount(item.price)}
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
                               <motion.button
                                 onClick={() => handleQuantityChange(index, -1)}
-                                className="w-8 h-8 rounded-full bg-white flex items-center justify-center border border-gray-200"
+                                className="w-8 h-8 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center border border-gray-200 dark:border-gray-700"
                                 whileTap={{ scale: 0.9 }}
                               >
-                                <Minus className="w-4 h-4" />
+                                <Minus className="w-4 h-4 text-gray-900 dark:text-white" />
                               </motion.button>
-                              <span className="w-8 text-center font-medium">{item.quantity}</span>
+                              <span className="w-8 text-center font-medium text-gray-900 dark:text-white">{item.quantity}</span>
                               <motion.button
                                 onClick={() => handleQuantityChange(index, 1)}
-                                className="w-8 h-8 rounded-full bg-white flex items-center justify-center border border-gray-200"
+                                className="w-8 h-8 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center border border-gray-200 dark:border-gray-700"
                                 whileTap={{ scale: 0.9 }}
                               >
-                                <Plus className="w-4 h-4" />
+                                <Plus className="w-4 h-4 text-gray-900 dark:text-white" />
                               </motion.button>
                               <motion.button
                                 onClick={() => handleRemoveItem(index)}
-                                className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center ml-2"
+                                className="w-8 h-8 rounded-full bg-red-50 dark:bg-red-900/30 flex items-center justify-center ml-2"
                                 whileTap={{ scale: 0.9 }}
                               >
-                                <X className="w-4 h-4 text-red-500" />
+                                <X className="w-4 h-4 text-red-500 dark:text-red-400" />
                               </motion.button>
                             </div>
                           </motion.div>
@@ -784,14 +833,14 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                   {/* Subtotal */}
                   {orderItems.length > 0 && (
                     <motion.div
-                      className="bg-white rounded-3xl p-6 shadow-sm"
+                      className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm"
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.3 }}
                     >
                       <div className="flex justify-between items-center">
-                        <span className="text-gray-600">Subtotal</span>
-                        <span className="text-2xl font-bold text-gray-900">{formatAmount(subtotal)}</span>
+                        <span className="text-gray-600 dark:text-gray-400">{t('createOrder.subtotal')}</span>
+                        <span className="text-2xl font-bold text-gray-900 dark:text-white">{formatAmount(subtotal)}</span>
                       </div>
                     </motion.div>
                   )}
@@ -806,89 +855,89 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.2 }}
                 >
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
                     <div className="flex items-center justify-between mb-6">
-                      <h2 className="text-xl font-bold text-gray-900">Customer Details</h2>
+                      <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('createOrder.customerDetails')}</h2>
                       <motion.button
                         onClick={() => setShowCustomerBrowser(true)}
-                        className="px-4 py-2 bg-gray-100 text-gray-900 rounded-full text-sm font-medium"
+                        className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-full text-sm font-medium"
                         whileTap={{ scale: 0.95 }}
                       >
-                        Browse
+                        {t('createOrder.browse')}
                       </motion.button>
                     </div>
 
                     <div className="space-y-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Name <span className="text-red-500">*</span>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          {t('createOrder.name')} <span className="text-red-500">*</span>
                         </label>
                         <div className="relative">
-                          <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <Users className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="text"
                             value={customerInfo.name}
                             onChange={(e) => setCustomerInfo({...customerInfo, name: e.target.value})}
-                            placeholder="Enter customer name"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            placeholder={t('createOrder.enterCustomerName')}
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Phone <span className="text-red-500">*</span>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          {t('createOrder.phone')} <span className="text-red-500">*</span>
                         </label>
                         <div className="relative">
-                          <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="tel"
                             value={customerInfo.phone}
                             onChange={(e) => setCustomerInfo({...customerInfo, phone: e.target.value})}
-                            placeholder="01XXXXXXXXX"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            placeholder={t('createOrder.enterPhone')}
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.email')}</label>
                         <div className="relative">
-                          <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="email"
                             value={customerInfo.email}
                             onChange={(e) => setCustomerInfo({...customerInfo, email: e.target.value})}
-                            placeholder="customer@example.com"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            placeholder={t('createOrder.enterEmail')}
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Address</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.address')}</label>
                         <div className="relative">
-                          <Home className="absolute left-4 top-4 w-5 h-5 text-gray-400" />
+                          <Home className="absolute left-4 top-4 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <textarea
                             value={customerInfo.address}
                             onChange={(e) => setCustomerInfo({...customerInfo, address: e.target.value})}
-                            placeholder="Enter full address"
+                            placeholder={t('createOrder.enterFullAddress')}
                             rows={3}
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all resize-none"
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all resize-none text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">City</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.city')}</label>
                         <div className="relative">
-                          <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="text"
                             value={customerInfo.city}
                             onChange={(e) => setCustomerInfo({...customerInfo, city: e.target.value})}
-                            placeholder="Enter city"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            placeholder={t('createOrder.enterCity')}
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
@@ -905,12 +954,12 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.2 }}
                 >
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
-                    <h2 className="text-xl font-bold text-gray-900 mb-6">Order Details</h2>
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6">{t('createOrder.orderDetails')}</h2>
 
                     <div className="space-y-4">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.paymentMethod')}</label>
                         <div className="grid grid-cols-2 gap-2">
                           {PAYMENT_METHODS.map((method) => {
                             return (
@@ -919,8 +968,8 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                                 onClick={() => setPaymentMethod(method.value)}
                                 className={`p-4 rounded-2xl border-2 flex flex-col items-center gap-2 transition-all ${
                                   paymentMethod === method.value
-                                    ? 'border-black bg-black text-white'
-                                    : 'border-gray-200 bg-gray-50 text-gray-900'
+                                    ? 'border-black dark:border-white bg-black dark:bg-white text-white dark:text-gray-900'
+                                    : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white'
                                 }`}
                                 whileTap={{ scale: 0.95 }}
                               >
@@ -941,11 +990,11 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Order Status</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.orderStatus')}</label>
                         <select
                           value={orderStatus}
                           onChange={(e) => setOrderStatus(e.target.value)}
-                          className="w-full px-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                          className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white"
                         >
                           {ORDER_STATUSES.map((status) => (
                             <option key={status.value} value={status.value}>
@@ -956,11 +1005,11 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Payment Status</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.paymentStatus')}</label>
                         <select
                           value={paymentStatus}
                           onChange={(e) => setPaymentStatus(e.target.value)}
-                          className="w-full px-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                          className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white"
                         >
                           {PAYMENT_STATUSES.map((status) => (
                             <option key={status.value} value={status.value}>
@@ -971,51 +1020,51 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Coupon Code</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.couponCode')}</label>
                         <div className="relative">
-                          <Tag className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <Tag className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="text"
                             value={couponCode}
                             onChange={(e) => setCouponCode(e.target.value)}
-                            placeholder="Enter coupon code"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            placeholder={t('createOrder.enterCouponCode')}
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Discount Amount</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.discountAmount')}</label>
                         <div className="relative">
-                          <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                          <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <input
                             type="number"
                             value={discount}
                             onChange={(e) => setDiscount(Number(e.target.value))}
                             placeholder="0.00"
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Order Notes</label>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.orderNotes')}</label>
                         <div className="relative">
-                          <MessageSquare className="absolute left-4 top-4 w-5 h-5 text-gray-400" />
+                          <MessageSquare className="absolute left-4 top-4 w-5 h-5 text-gray-400 dark:text-gray-500" />
                           <textarea
                             value={orderNotes}
                             onChange={(e) => setOrderNotes(e.target.value)}
-                            placeholder="Add any special instructions"
+                            placeholder={t('createOrder.addSpecialInstructions')}
                             rows={3}
-                            className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all resize-none"
+                            className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all resize-none text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                           />
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between p-4 bg-gray-50 rounded-2xl">
+                      <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-2xl">
                         <div className="flex items-center gap-3">
-                          <Truck className="w-5 h-5 text-gray-600" />
-                          <span className="font-medium text-gray-900">Include Shipping</span>
+                          <Truck className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+                          <span className="font-medium text-gray-900 dark:text-white">{t('createOrder.includeShipping')}</span>
                         </div>
                         <label className="relative inline-flex items-center cursor-pointer">
                           <input
@@ -1024,7 +1073,7 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                             onChange={(e) => setIncludeShipping(e.target.checked)}
                             className="sr-only peer"
                           />
-                          <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-black rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-black"></div>
+                          <div className="w-11 h-6 bg-gray-300 dark:bg-gray-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-black dark:peer-focus:ring-white rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 dark:after:border-gray-600 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-black dark:peer-checked:bg-white"></div>
                         </label>
                       </div>
 
@@ -1034,15 +1083,15 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
                         >
-                          <label className="block text-sm font-medium text-gray-700 mb-2">Shipping Cost</label>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('createOrder.shippingCost')}</label>
                           <div className="relative">
-                            <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                            <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                             <input
                               type="number"
                               value={shippingCost}
                               onChange={(e) => setShippingCost(Number(e.target.value))}
                               placeholder="0.00"
-                              className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                              className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-700 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                             />
                           </div>
                         </motion.div>
@@ -1061,74 +1110,74 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                   transition={{ delay: 0.2 }}
                 >
                   {/* Order Summary */}
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
-                    <h2 className="text-xl font-bold text-gray-900 mb-6">Order Summary</h2>
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-6">{t('createOrder.orderSummary')}</h2>
 
                     {/* Items */}
                     <div className="space-y-3 mb-6">
                       {orderItems.map((item, index) => (
                         <div key={index} className="flex justify-between items-center">
                           <div>
-                            <p className="font-medium text-gray-900">{item.name}</p>
-                            <p className="text-sm text-gray-500">
-                              Qty: {item.quantity} × {formatAmount(item.price)}
+                            <p className="font-medium text-gray-900 dark:text-white">{item.name}</p>
+                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                              {t('createOrder.qty')}: {item.quantity} × {formatAmount(item.price)}
                             </p>
                           </div>
-                          <p className="font-semibold text-gray-900">
+                          <p className="font-semibold text-gray-900 dark:text-white">
                             {formatAmount(item.price * item.quantity)}
                           </p>
                         </div>
                       ))}
                     </div>
 
-                    <div className="space-y-2 border-t border-gray-200 pt-4">
-                      <div className="flex justify-between text-gray-600">
-                        <span>Subtotal</span>
+                    <div className="space-y-2 border-t border-gray-200 dark:border-gray-700 pt-4">
+                      <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                        <span>{t('createOrder.subtotal')}</span>
                         <span>{formatAmount(subtotal)}</span>
                       </div>
                       {discount > 0 && (
-                        <div className="flex justify-between text-green-600">
-                          <span>Discount</span>
+                        <div className="flex justify-between text-green-600 dark:text-green-400">
+                          <span>{t('createOrder.discount')}</span>
                           <span>-{formatAmount(discount)}</span>
                         </div>
                       )}
                       {shippingCost > 0 && (
-                        <div className="flex justify-between text-gray-600">
-                          <span>Shipping</span>
+                        <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                          <span>{t('createOrder.shipping')}</span>
                           <span>{formatAmount(shippingCost)}</span>
                         </div>
                       )}
-                      <div className="flex justify-between text-xl font-bold text-gray-900 pt-2 border-t border-gray-200">
-                        <span>Total</span>
+                      <div className="flex justify-between text-xl font-bold text-gray-900 dark:text-white pt-2 border-t border-gray-200 dark:border-gray-700">
+                        <span>{t('createOrder.total')}</span>
                         <span>{formatAmount(total)}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Customer Info */}
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
-                    <h3 className="text-lg font-bold text-gray-900 mb-4">Customer</h3>
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">{t('createOrder.customer')}</h3>
                     <div className="space-y-2 text-sm">
-                      <p><span className="text-gray-600">Name:</span> <span className="font-medium">{customerInfo.name}</span></p>
-                      <p><span className="text-gray-600">Phone:</span> <span className="font-medium">{customerInfo.phone}</span></p>
+                      <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.name')}:</span> <span className="font-medium text-gray-900 dark:text-white">{customerInfo.name}</span></p>
+                      <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.phone')}:</span> <span className="font-medium text-gray-900 dark:text-white">{customerInfo.phone}</span></p>
                       {customerInfo.email && (
-                        <p><span className="text-gray-600">Email:</span> <span className="font-medium">{customerInfo.email}</span></p>
+                        <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.email')}:</span> <span className="font-medium text-gray-900 dark:text-white">{customerInfo.email}</span></p>
                       )}
                       {customerInfo.address && (
-                        <p><span className="text-gray-600">Address:</span> <span className="font-medium">{customerInfo.address}</span></p>
+                        <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.address')}:</span> <span className="font-medium text-gray-900 dark:text-white">{customerInfo.address}</span></p>
                       )}
                     </div>
                   </div>
 
                   {/* Payment & Status */}
-                  <div className="bg-white rounded-3xl p-6 shadow-sm">
-                    <h3 className="text-lg font-bold text-gray-900 mb-4">Details</h3>
+                  <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 shadow-sm">
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">{t('createOrder.details')}</h3>
                     <div className="space-y-2 text-sm">
-                      <p><span className="text-gray-600">Payment Method:</span> <span className="font-medium">{PAYMENT_METHODS.find(m => m.value === paymentMethod)?.label}</span></p>
-                      <p><span className="text-gray-600">Order Status:</span> <span className="font-medium">{ORDER_STATUSES.find(s => s.value === orderStatus)?.label}</span></p>
-                      <p><span className="text-gray-600">Payment Status:</span> <span className="font-medium">{PAYMENT_STATUSES.find(s => s.value === paymentStatus)?.label}</span></p>
+                      <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.paymentMethodLabel')}</span> <span className="font-medium text-gray-900 dark:text-white">{PAYMENT_METHODS.find(m => m.value === paymentMethod)?.label}</span></p>
+                      <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.orderStatusLabel')}</span> <span className="font-medium text-gray-900 dark:text-white">{ORDER_STATUSES.find(s => s.value === orderStatus)?.label}</span></p>
+                      <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.paymentStatusLabel')}</span> <span className="font-medium text-gray-900 dark:text-white">{PAYMENT_STATUSES.find(s => s.value === paymentStatus)?.label}</span></p>
                       {orderNotes && (
-                        <p><span className="text-gray-600">Notes:</span> <span className="font-medium">{orderNotes}</span></p>
+                        <p><span className="text-gray-600 dark:text-gray-400">{t('createOrder.notes')}:</span> <span className="font-medium text-gray-900 dark:text-white">{orderNotes}</span></p>
                       )}
                     </div>
                   </div>
@@ -1141,7 +1190,7 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
 
       {/* Bottom Navigation */}
       <motion.div 
-        className="bg-white/60 backdrop-blur-lg p-4 safe-area-bottom"
+        className="bg-white/60 dark:bg-black/60 backdrop-blur-lg p-4 safe-area-bottom"
         initial={{ y: 100 }}
         animate={{ y: 0 }}
         transition={swiftTransition}
@@ -1150,10 +1199,10 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
           {currentStep > 0 && (
             <motion.button
               onClick={prevStep}
-              className="px-6 py-3 bg-gray-100 text-gray-900 rounded-full font-medium"
+              className="px-6 py-3 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white rounded-full font-medium"
               whileTap={{ scale: 0.95 }}
             >
-              Back
+              {t('createOrder.back')}
             </motion.button>
           )}
           <motion.button
@@ -1161,21 +1210,21 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
             disabled={!canProceed() || loading}
             className={`flex-1 py-3 rounded-full font-medium flex items-center justify-center gap-2 ${
               canProceed() && !loading
-                ? 'bg-black text-white'
-                : 'bg-gray-200 text-gray-400'
+                ? 'bg-black dark:bg-white text-white dark:text-gray-900'
+                : 'bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500'
             }`}
             whileTap={canProceed() ? { scale: 0.95 } : {}}
           >
             {loading ? (
-              'Creating...'
+              t('createOrder.creating')
             ) : currentStep === steps.length - 1 ? (
               <>
                 <Check className="w-5 h-5" />
-                Create Order
+                {t('createOrder.createOrder')}
               </>
             ) : (
               <>
-                Continue
+                {t('createOrder.continue')}
                 <ChevronRight className="w-5 h-5" />
               </>
             )}
@@ -1187,33 +1236,33 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
       <AnimatePresence>
         {showProductBrowser && (
           <motion.div
-            className="fixed inset-0 bg-white z-50"
+            className="fixed inset-0 bg-white dark:bg-black z-50"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={swiftTransition}
           >
             <div className="flex flex-col h-full">
-              <div className="flex items-center justify-between p-4 pt-safe-ios border-b border-gray-200">
-                <h2 className="text-lg font-bold text-gray-900">Select Products</h2>
+              <div className="flex items-center justify-between p-4 pt-safe-ios border-b border-gray-200 dark:border-gray-800">
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white">{t('createOrder.selectProducts')}</h2>
                 <motion.button
                   onClick={() => setShowProductBrowser(false)}
-                  className="p-2 rounded-full hover:bg-gray-100"
+                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"
                   whileTap={{ scale: 0.95 }}
                 >
-                  <X className="w-6 h-6" />
+                  <X className="w-6 h-6 text-gray-900 dark:text-white" />
                 </motion.button>
               </div>
 
               <div className="p-4">
                 <div className="relative">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
                   <input
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Search products..."
-                    className="w-full pl-12 pr-4 py-3 bg-gray-50 border-0 rounded-2xl focus:ring-2 focus:ring-black transition-all"
+                    placeholder={t('createOrder.searchProducts')}
+                    className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-800 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
                   />
                 </div>
               </div>
@@ -1225,7 +1274,7 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                     .map((product) => (
                       <motion.div
                         key={product.id}
-                        className="bg-white rounded-2xl overflow-hidden border border-gray-200"
+                        className="bg-white dark:bg-gray-800 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700"
                         whileTap={{ scale: 0.95 }}
                         onClick={() => {
                           handleAddProduct(product, product.colors[0], Object.values(product.sizes_available)[0]?.[0]);
@@ -1248,16 +1297,16 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
                           />
                         )}
                         <div className="p-3">
-                          <h3 className="font-semibold text-gray-900 text-sm truncate">{product.name}</h3>
-                          <p className="text-xs text-gray-500 truncate">{product.brand}</p>
+                          <h3 className="font-semibold text-gray-900 dark:text-white text-sm truncate">{product.name}</h3>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{product.brand}</p>
                           {product.category && (
-                            <p className="text-xs text-gray-400 truncate">{product.category}</p>
+                            <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{product.category}</p>
                           )}
                           <div className="flex items-center justify-between mt-1">
-                            <p className="text-sm font-bold text-gray-900">{formatAmount(product.price || 0)}</p>
+                            <p className="text-sm font-bold text-gray-900 dark:text-white">{formatAmount(product.price || 0)}</p>
                             {product.product_type && (
-                              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
-                                {product.product_type === 'clothes' ? 'Clothing' : product.product_type === 'electronics' ? 'Electronics' : 'Other'}
+                              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                                {product.product_type === 'clothes' ? t('createOrder.clothing') : product.product_type === 'electronics' ? t('createOrder.electronics') : t('createOrder.other')}
                               </span>
                             )}
                           </div>
@@ -1271,38 +1320,188 @@ export const MobileCreateOrder: React.FC<MobileCreateOrderProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Customer Browser Modal */}
+      {/* Customer Browser Modal - Modern Design */}
       <AnimatePresence>
         {showCustomerBrowser && (
           <motion.div
-            className="fixed inset-0 bg-white z-50"
+            className="fixed inset-0 bg-white dark:bg-black z-50"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={swiftTransition}
           >
             <div className="flex flex-col h-full">
-              <div className="flex items-center justify-between p-4 pt-safe-ios border-b border-gray-200">
-                <h2 className="text-lg font-bold text-gray-900">Select Customer</h2>
+              <div className="flex items-center justify-between p-4 pt-safe-ios border-b border-gray-200 dark:border-gray-800">
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white">{t('createOrder.selectCustomer')}</h2>
                 <motion.button
                   onClick={() => setShowCustomerBrowser(false)}
-                  className="p-2 rounded-full hover:bg-gray-100"
+                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800"
                   whileTap={{ scale: 0.95 }}
                 >
-                  <X className="w-6 h-6" />
+                  <X className="w-6 h-6 text-gray-900 dark:text-white" />
                 </motion.button>
               </div>
-              <div className="flex-1 overflow-y-auto">
-                <CustomerBrowser
-                  isOpen={true}
-                  onSelectCustomer={handleCustomerSelect}
-                  onClose={() => setShowCustomerBrowser(false)}
-                />
+
+              <div className="p-4">
+                <div className="relative">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 dark:text-gray-500" />
+                  <input
+                    type="text"
+                    value={customerSearchTerm}
+                    onChange={(e) => setCustomerSearchTerm(e.target.value)}
+                    placeholder={t('createOrder.searchCustomers')}
+                    className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-gray-800 border-0 rounded-2xl focus:ring-2 focus:ring-black dark:focus:ring-white transition-all text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4">
+                {loadingCustomers ? (
+                  <div className="flex items-center justify-center py-12">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 dark:border-white"></div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3">
+                    {customers
+                      .filter(customer => {
+                        if (!customerSearchTerm) return true;
+                        const searchLower = customerSearchTerm.toLowerCase();
+                        return (
+                          (customer.customer_name || '').toLowerCase().includes(searchLower) ||
+                          (customer.email_address || '').toLowerCase().includes(searchLower) ||
+                          (customer.phone_number || '').toLowerCase().includes(searchLower) ||
+                          (customer.account_number || '').toLowerCase().includes(searchLower)
+                        );
+                      })
+                      .map((customer) => (
+                        <motion.div
+                          key={customer.id}
+                          className="bg-white dark:bg-gray-800 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 p-4"
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => {
+                            handleCustomerSelect(customer);
+                            setShowCustomerBrowser(false);
+                          }}
+                        >
+                          <div className="flex items-start gap-3">
+                            {/* Customer Avatar */}
+                            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center flex-shrink-0">
+                              <span className="text-white font-semibold text-lg">
+                                {(customer.customer_name || 'C')[0].toUpperCase()}
+                              </span>
+                            </div>
+
+                            {/* Customer Info */}
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-2 mb-1">
+                                <h3 className="font-semibold text-gray-900 dark:text-white text-base truncate">
+                                  {customer.customer_name || 'Unnamed Customer'}
+                                </h3>
+                                {customer.account_number && (
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 flex-shrink-0">
+                                    {customer.account_number}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="space-y-1.5 mb-3">
+                                {customer.email_address && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <Mail className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span className="truncate">{customer.email_address}</span>
+                                  </div>
+                                )}
+                                
+                                {customer.phone_number && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <Phone className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span>{customer.phone_number}</span>
+                                  </div>
+                                )}
+                                
+                                {customer.billing_address && (
+                                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                                    <MapPin className="w-4 h-4 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+                                    <span className="truncate">{customer.billing_address}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Financial Summary - Compact */}
+                              {(customer.total_purchases || customer.pending_amount || customer.due_amount || customer.paid_amount) && (
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {customer.total_purchases !== null && customer.total_purchases !== undefined && customer.total_purchases > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300">
+                                      Total: {formatAmount(customer.total_purchases)}
+                                    </div>
+                                  )}
+                                  {customer.pending_amount !== null && customer.pending_amount !== undefined && customer.pending_amount > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
+                                      Pending: {formatAmount(customer.pending_amount)}
+                                    </div>
+                                  )}
+                                  {customer.due_amount !== null && customer.due_amount !== undefined && customer.due_amount > 0 && (
+                                    <div className="text-xs px-2 py-1 rounded-full bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300">
+                                      Due: {formatAmount(customer.due_amount)}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Select Indicator */}
+                            <div className="flex-shrink-0">
+                              <ChevronRight className="w-5 h-5 text-gray-400 dark:text-gray-500" />
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+                    
+                    {customers.filter(customer => {
+                      if (!customerSearchTerm) return true;
+                      const searchLower = customerSearchTerm.toLowerCase();
+                      return (
+                        (customer.customer_name || '').toLowerCase().includes(searchLower) ||
+                        (customer.email_address || '').toLowerCase().includes(searchLower) ||
+                        (customer.phone_number || '').toLowerCase().includes(searchLower) ||
+                        (customer.account_number || '').toLowerCase().includes(searchLower)
+                      );
+                    }).length === 0 && (
+                      <div className="text-center py-12">
+                        <Users className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
+                        <p className="text-gray-500 dark:text-gray-400">
+                          {customerSearchTerm ? t('createOrder.noCustomersFoundSearch') : t('createOrder.noCustomersFound')}
+                        </p>
+                        {!customerSearchTerm && (
+                          <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+                            {t('createOrder.addCustomersFirst')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Order Created Success Modal */}
+      <OrderCreatedSuccessModal
+        isOpen={showOrderSuccessModal}
+        orderCount={createdOrderCount}
+        customerName={createdOrderCustomerName || undefined}
+        onClose={() => {
+          setShowOrderSuccessModal(false);
+          setCreatedOrderCustomerName('');
+          if (onClose) {
+            onClose();
+          } else {
+            router.push('/orders');
+          }
+        }}
+      />
     </div>
   );
 };

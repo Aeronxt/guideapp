@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   ArrowLeft, 
@@ -23,6 +24,8 @@ import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useBottomNav } from '@/contexts/BottomNavContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { Textarea } from '@/app/components/ui/textarea';
@@ -352,11 +355,25 @@ const tabs = [
   { id: 'social', label: 'Social Media', icon: Share2 },
 ];
 
+// Helper function to get tab label with translation
+const getTabLabel = (id: string, t: (key: string) => string) => {
+  const labels: Record<string, string> = {
+    'categories': t('templateSettings.categories'),
+    'delivery': t('templateSettings.deliveryReturns'),
+    'popup': t('templateSettings.popup'),
+    'social': t('templateSettings.socialMedia'),
+  };
+  return labels[id] || id;
+};
+
 export function MobileTemplateSettingsClient() {
   const router = useRouter();
   const { profile } = useAuth();
   const { toast } = useToast();
   const { setHideBottomNav } = useBottomNav();
+  const { mode } = useTheme();
+  const { t } = useLanguage();
+  const isDarkMode = mode === 'dark';
   const [activeTab, setActiveTab] = useState('categories');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -365,6 +382,11 @@ export function MobileTemplateSettingsClient() {
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [showCreateWebsiteModal, setShowCreateWebsiteModal] = useState(false);
   const [hasTemplate1, setHasTemplate1] = useState<boolean | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const handleOpenSiteBuilder = useCallback(async () => {
     const builderUrl = 'https://my.spensit.com/spensbuild/buildsite';
@@ -465,8 +487,8 @@ export function MobileTemplateSettingsClient() {
     } catch (error: any) {
       console.error('Error fetching template data:', error);
       toast({
-        title: "Error",
-        description: "Failed to load template settings",
+        title: t('templateSettings.failedToLoadTemplateSettings'),
+        description: t('templateSettings.failedToLoadTemplateSettings'),
         variant: "destructive"
       });
     } finally {
@@ -608,8 +630,8 @@ export function MobileTemplateSettingsClient() {
     } catch (error: any) {
       console.error('Error fetching products:', error);
       toast({
-        title: "Error",
-        description: "Failed to fetch products",
+        title: t('templateSettings.failedToFetchProducts'),
+        description: t('templateSettings.failedToFetchProducts'),
         variant: "destructive"
       });
     } finally {
@@ -676,14 +698,14 @@ export function MobileTemplateSettingsClient() {
       if (error) throw error;
 
       toast({
-        title: "Success",
-        description: "Template settings saved successfully",
+        title: t('templateSettings.templateSettingsSavedSuccessfully'),
+        description: t('templateSettings.templateSettingsSavedSuccessfully'),
       });
     } catch (error: any) {
       console.error('Error saving template data:', error);
       toast({
-        title: "Error",
-        description: "Failed to save template settings",
+        title: t('templateSettings.failedToSaveTemplateSettings'),
+        description: t('templateSettings.failedToSaveTemplateSettings'),
         variant: "destructive"
       });
     } finally {
@@ -693,10 +715,10 @@ export function MobileTemplateSettingsClient() {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-gray-50 flex items-center justify-center">
+      <div className="fixed inset-0 bg-gray-50 dark:bg-black flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-900" />
-          <p className="text-gray-600">Loading template settings...</p>
+          <Loader2 className="w-8 h-8 animate-spin text-gray-900 dark:text-white" />
+          <p className="text-gray-600 dark:text-gray-300">{t('templateSettings.loadingTemplateSettings')}</p>
         </div>
       </div>
     );
@@ -706,16 +728,16 @@ export function MobileTemplateSettingsClient() {
   if (hasTemplate1 === false) {
     return (
       <>
-        <div className="fixed inset-0 bg-gray-50 flex items-center justify-center">
+        <div className="fixed inset-0 bg-gray-50 dark:bg-black flex items-center justify-center">
           <div className="text-center px-4">
-            <Globe className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-            <h2 className="text-xl font-bold text-gray-900 mb-2">No Website Found</h2>
-            <p className="text-gray-600 mb-6">You don't have a website yet. Create one to get started.</p>
+            <Globe className="w-16 h-16 text-gray-400 dark:text-gray-600 mx-auto mb-4" />
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t('templateSettings.noWebsiteFound')}</h2>
+            <p className="text-gray-600 dark:text-gray-300 mb-6">{t('templateSettings.youDontHaveAWebsiteYet')}</p>
             <Button
               onClick={() => setShowCreateWebsiteModal(true)}
-              className="bg-black text-white"
+              className="bg-black dark:bg-white text-white dark:text-black"
             >
-              Create Your Free Website
+              {t('templateSettings.createYourFreeWebsite')}
             </Button>
           </div>
         </div>
@@ -732,37 +754,33 @@ export function MobileTemplateSettingsClient() {
 
   return (
     <>
-      <div className="fixed inset-0 bg-gray-50 flex flex-col" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
+      <div className="fixed inset-0 bg-gray-50 dark:bg-black flex flex-col" style={{ fontFamily: 'Aeonik Pro, sans-serif' }}>
       {/* Header */}
       <motion.div 
         className="bg-transparent px-4 pt-6 pb-4"
         initial={{ y: -100 }}
         animate={{ y: 0 }}
         transition={swiftTransition}
+        style={{ paddingTop: 'calc(47px + env(safe-area-inset-top))' }}
       >
-        {/* Swipe indicator */}
-        <div className="flex justify-center mb-3">
-          <div className="w-10 h-1 bg-gray-300 rounded-full" />
-        </div>
-        
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
             <motion.button
               onClick={() => router.back()}
-              className="p-2 rounded-full hover:bg-gray-100 active:bg-gray-200"
+              className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700"
               whileTap={{ scale: 0.95 }}
             >
-              <ArrowLeft className="w-6 h-6 text-gray-900" />
+              <ArrowLeft className="w-6 h-6 text-gray-900 dark:text-white" />
             </motion.button>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Manage Website</h1>
-              <p className="text-xs text-gray-500 mt-0.5">Manage your store configuration</p>
+              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('templateSettings.title')}</h1>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('templateSettings.subtitle')}</p>
             </div>
           </div>
           <motion.button
             onClick={handleSave}
             disabled={saving}
-            className="px-4 py-2 rounded-full bg-black text-white font-medium shadow-lg flex items-center gap-2"
+            className="px-4 py-2 rounded-full bg-black dark:bg-white text-white dark:text-black font-medium shadow-lg flex items-center gap-2"
             whileTap={{ scale: 0.95 }}
           >
             {saving ? (
@@ -770,17 +788,17 @@ export function MobileTemplateSettingsClient() {
             ) : (
               <Save className="w-5 h-5" />
             )}
-            Save
+            {t('templateSettings.save')}
           </motion.button>
         </div>
 
         <motion.button
           onClick={handleOpenSiteBuilder}
-          className="w-full mb-4 flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white py-3 text-sm font-semibold text-gray-900 shadow-sm"
+          className="w-full mb-4 flex items-center justify-center gap-2 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 py-3 text-sm font-semibold text-gray-900 dark:text-white shadow-sm"
           whileTap={{ scale: 0.97 }}
         >
           <Globe className="w-4 h-4" />
-          Modify Site
+          {t('templateSettings.modifySite')}
         </motion.button>
 
         {/* Tabs */}
@@ -793,13 +811,13 @@ export function MobileTemplateSettingsClient() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-2 py-2.5 px-4 text-sm font-semibold rounded-full transition-all whitespace-nowrap ${
                   activeTab === tab.id
-                    ? "bg-black text-white shadow-lg"
-                    : "bg-white text-gray-600 border border-gray-200"
+                    ? "bg-black dark:bg-white text-white dark:text-black shadow-lg"
+                    : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700"
                 }`}
                 whileTap={{ scale: 0.95 }}
               >
                 <Icon className="w-4 h-4" />
-                {tab.label}
+                {getTabLabel(tab.id, t)}
               </motion.button>
             );
           })}
@@ -865,9 +883,15 @@ function CategoriesSection({
   products: Product[]; 
   loadingProducts: boolean;
 }) {
+  const { t } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<'category1' | 'category2' | 'category3'>('category1');
   const [showProductSelector, setShowProductSelector] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const currentCategory = categories[selectedCategory];
   const filteredProducts = products.filter(p => 
@@ -915,19 +939,19 @@ function CategoriesSection({
             onClick={() => setSelectedCategory(cat as any)}
             className={`py-2 px-4 text-sm font-semibold rounded-full whitespace-nowrap ${
               selectedCategory === cat
-                ? "bg-black text-white"
-                : "bg-white text-gray-600 border border-gray-200"
+                ? "bg-black dark:bg-white text-white dark:text-black"
+                : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700"
             }`}
           >
-            Category {cat.slice(-1)}
+            {t('templateSettings.category')} {cat.slice(-1)}
           </button>
         ))}
       </div>
 
       {/* Category Form */}
-      <div className="bg-white rounded-3xl p-4 space-y-4 shadow-sm">
+      <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 space-y-4 shadow-sm">
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Category Name</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.categoryName')}</label>
           <Input
             value={currentCategory.name}
             onChange={(e) => setCategories((prev: any) => ({
@@ -940,20 +964,20 @@ function CategoriesSection({
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Subtitle</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.subtitle')}</label>
           <Input
             value={currentCategory.subtitle}
             onChange={(e) => setCategories((prev: any) => ({
               ...prev,
               [selectedCategory]: { ...prev[selectedCategory], subtitle: e.target.value }
             }))}
-            placeholder="Category subtitle"
+            placeholder={t('templateSettings.categorySubtitle')}
             className="rounded-xl"
           />
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Image URL</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.imageUrl')}</label>
           <Input
             value={currentCategory.image}
             onChange={(e) => setCategories((prev: any) => ({
@@ -964,7 +988,7 @@ function CategoriesSection({
             className="rounded-xl"
           />
           {currentCategory.image && (
-            <div className="mt-2 w-full h-32 rounded-xl overflow-hidden bg-gray-100">
+            <div className="mt-2 w-full h-32 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-700">
               <Image
                 src={currentCategory.image}
                 alt="Category"
@@ -982,20 +1006,20 @@ function CategoriesSection({
         {/* Products List */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-sm font-medium text-gray-700">Products ({currentCategory.products.length})</label>
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('templateSettings.products')} ({currentCategory.products.length})</label>
             <Button
               onClick={() => setShowProductSelector(true)}
               size="sm"
-              className="rounded-full bg-black text-white"
+              className="rounded-full bg-black dark:bg-white text-white dark:text-black"
             >
               <Plus className="w-4 h-4 mr-1" />
-              Add Products
+              {t('templateSettings.addProducts')}
             </Button>
           </div>
 
           <div className="space-y-2 max-h-64 overflow-y-auto">
             {currentCategory.products.length === 0 ? (
-              <p className="text-sm text-gray-500 text-center py-4">No products added</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">{t('templateSettings.noProductsAdded')}</p>
             ) : (
               currentCategory.products.map((productId: string) => {
                 const product = getProductById(productId);
@@ -1003,10 +1027,10 @@ function CategoriesSection({
                 return (
                   <div
                     key={productId}
-                    className="flex items-center gap-3 p-2 bg-gray-50 rounded-xl"
+                    className="flex items-center gap-3 p-2 bg-gray-50 dark:bg-gray-700 rounded-xl"
                   >
                     {product.image_url && (
-                      <div className="w-12 h-12 rounded-lg overflow-hidden bg-gray-200">
+                      <div className="w-12 h-12 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-600">
                         <Image
                           src={product.image_url}
                           alt={product.name}
@@ -1017,14 +1041,14 @@ function CategoriesSection({
                       </div>
                     )}
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">{product.name}</p>
-                      <p className="text-xs text-gray-500">{product.product_type}</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{product.name}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">{product.product_type}</p>
                     </div>
                     <button
                       onClick={() => removeProductFromCategory(productId)}
-                      className="p-1.5 rounded-lg hover:bg-gray-200"
+                      className="p-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600"
                     >
-                      <X className="w-4 h-4 text-gray-600" />
+                      <X className="w-4 h-4 text-gray-600 dark:text-gray-300" />
                     </button>
                   </div>
                 );
@@ -1034,96 +1058,130 @@ function CategoriesSection({
         </div>
       </div>
 
-      {/* Product Selector Modal */}
-      <AnimatePresence>
-        {showProductSelector && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-50"
-              onClick={() => setShowProductSelector(false)}
-            />
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={swiftTransition}
-              className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 max-h-[80vh] flex flex-col"
-            >
-              <div className="p-4 border-b border-gray-200">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-lg font-bold text-gray-900">Select Products</h3>
-                  <button
-                    onClick={() => setShowProductSelector(false)}
-                    className="p-2 rounded-full hover:bg-gray-100"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-                <Input
-                  placeholder="Search products..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="rounded-xl"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto p-4 space-y-2">
-                {loadingProducts ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+      {/* Product Selector Modal - Slides up from bottom like dashboard hamburger menu */}
+      {mounted && typeof window !== 'undefined' ? createPortal(
+        <AnimatePresence mode="wait">
+          {showProductSelector && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => setShowProductSelector(false)}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+                {/* Drag Handle */}
+                <motion.div 
+                  className="flex justify-center pt-3 pb-4"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1, duration: 0.3 }}
+                >
+                  <motion.div
+                    className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                    whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                    whileTap={{ scale: 0.95 }}
+                  />
+                </motion.div>
+
+                {/* Header with Search */}
+                <div className="px-6 pb-4 border-b border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.selectProducts')}</h3>
+                    <button
+                      onClick={() => setShowProductSelector(false)}
+                      className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
+                    >
+                      <X className="w-5 h-5 text-gray-900 dark:text-white" />
+                    </button>
                   </div>
-                ) : filteredProducts.length === 0 ? (
-                  <p className="text-center text-gray-500 py-8">No products found</p>
-                ) : (
-                  filteredProducts.map((product) => {
-                    const isSelected = currentCategory.products.includes(product.id);
-                    return (
-                      <div
-                        key={product.id}
-                        onClick={() => {
-                          if (isSelected) {
-                            removeProductFromCategory(product.id);
-                          } else {
-                            addProductToCategory(product.id);
-                          }
-                        }}
-                        className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
-                          isSelected
-                            ? 'border-black bg-gray-50'
-                            : 'border-gray-200 bg-white hover:border-gray-300'
-                        }`}
-                      >
-                        {product.image_url && (
-                          <div className="w-12 h-12 rounded-lg overflow-hidden bg-gray-200 flex-shrink-0">
-                            <Image
-                              src={product.image_url}
-                              alt={product.name}
-                              width={48}
-                              height={48}
-                              className="w-full h-full object-cover"
-                            />
+                  <Input
+                    placeholder={t('templateSettings.searchProducts')}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="rounded-xl"
+                  />
+                </div>
+
+                {/* Products List */}
+                <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+                  {loadingProducts ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="w-6 h-6 animate-spin text-gray-400 dark:text-gray-500" />
+                    </div>
+                  ) : filteredProducts.length === 0 ? (
+                    <p className="text-center text-gray-500 dark:text-gray-400 py-8">{t('templateSettings.noProductsFound')}</p>
+                  ) : (
+                    filteredProducts.map((product) => {
+                      const isSelected = currentCategory.products.includes(product.id);
+                      return (
+                        <div
+                          key={product.id}
+                          onClick={() => {
+                            if (isSelected) {
+                              removeProductFromCategory(product.id);
+                            } else {
+                              addProductToCategory(product.id);
+                            }
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-black dark:border-white bg-gray-50 dark:bg-gray-700'
+                              : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600'
+                          }`}
+                        >
+                          {product.image_url && (
+                            <div className="w-12 h-12 rounded-lg overflow-hidden bg-gray-200 dark:bg-gray-600 flex-shrink-0">
+                              <Image
+                                src={product.image_url}
+                                alt={product.name}
+                                width={48}
+                                height={48}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{product.name}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{product.product_type}</p>
                           </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 truncate">{product.name}</p>
-                          <p className="text-xs text-gray-500">{product.product_type}</p>
+                          {isSelected && (
+                            <div className="w-5 h-5 rounded-full bg-black dark:bg-white flex items-center justify-center flex-shrink-0">
+                              <X className="w-3 h-3 text-white dark:text-black" />
+                            </div>
+                          )}
                         </div>
-                        {isSelected && (
-                          <div className="w-5 h-5 rounded-full bg-black flex items-center justify-center flex-shrink-0">
-                            <X className="w-3 h-3 text-white" />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+                      );
+                    })
+                  )}
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body
+      ) : null}
     </motion.div>
   );
 }
@@ -1136,9 +1194,15 @@ function DeliveryReturnsSection({
   deliveryReturns: any; 
   setDeliveryReturns: any;
 }) {
+  const { t } = useLanguage();
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [showCountrySelector, setShowCountrySelector] = useState(false);
   const [countrySearchTerm, setCountrySearchTerm] = useState('');
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const updateDeliveryReturns = (path: string[], value: any) => {
     setDeliveryReturns((prev: any) => {
@@ -1235,10 +1299,10 @@ function DeliveryReturnsSection({
       className="space-y-4"
     >
       {/* Page Settings */}
-      <div className="bg-white rounded-3xl p-4 space-y-4 shadow-sm">
-        <h3 className="text-lg font-bold text-gray-900">Page Settings</h3>
+      <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 space-y-4 shadow-sm">
+        <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.pageSettings')}</h3>
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Page Title</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.pageTitle')}</label>
           <Input
             value={deliveryReturns?.page_title || ''}
             onChange={(e) => updateDeliveryReturns(['page_title'], e.target.value)}
@@ -1246,7 +1310,7 @@ function DeliveryReturnsSection({
           />
         </div>
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Page Subtitle</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.pageSubtitle')}</label>
           <Textarea
             value={deliveryReturns?.page_subtitle || ''}
             onChange={(e) => updateDeliveryReturns(['page_subtitle'], e.target.value)}
@@ -1257,29 +1321,29 @@ function DeliveryReturnsSection({
       </div>
 
       {/* Added Countries List */}
-      <div className="bg-white rounded-3xl p-4 shadow-sm">
+      <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 shadow-sm">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-lg font-bold text-gray-900">Countries</h3>
+          <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.countries')}</h3>
           <Button
             onClick={() => setShowCountrySelector(true)}
             size="sm"
-            className="rounded-full bg-black text-white"
+            className="rounded-full bg-black dark:bg-white text-white dark:text-black"
           >
             <Plus className="w-4 h-4 mr-1" />
-            Add Country
+            {t('templateSettings.addCountry')}
           </Button>
         </div>
         
         {addedCountries.length === 0 ? (
           <div className="text-center py-8">
-            <Globe className="w-12 h-12 text-gray-300 mx-auto mb-2" />
-            <p className="text-sm text-gray-500 mb-4">No countries added yet</p>
+            <Globe className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">{t('templateSettings.noCountriesAddedYet')}</p>
             <Button
               onClick={() => setShowCountrySelector(true)}
-              className="rounded-full bg-black text-white"
+              className="rounded-full bg-black dark:bg-white text-white dark:text-black"
             >
               <Plus className="w-4 h-4 mr-1" />
-              Add Your First Country
+              {t('templateSettings.addYourFirstCountry')}
             </Button>
           </div>
         ) : (
@@ -1295,33 +1359,33 @@ function DeliveryReturnsSection({
                   onClick={() => setSelectedCountry(countryKey)}
                   className={`flex items-center justify-between p-3 rounded-xl border-2 cursor-pointer transition-all ${
                     isSelected
-                      ? 'border-black bg-gray-50'
-                      : 'border-gray-200 bg-white hover:border-gray-300'
+                      ? 'border-black dark:border-white bg-gray-50 dark:bg-gray-700'
+                      : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600'
                   }`}
                 >
                   <div className="flex items-center gap-3 flex-1">
                     <span className="text-2xl">{countryData?.flag_emoji || (country ? getFlagEmoji(country.code) : '🌍')}</span>
                     <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-900">
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">
                         {countryData?.name || country?.name || countryKey}
                       </p>
-                      <p className="text-xs text-gray-500">
-                        {(countryData?.delivery?.shipping_options || []).length} shipping option(s)
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {(countryData?.delivery?.shipping_options || []).length} {t('templateSettings.shippingOptions').toLowerCase()}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {isSelected && (
-                      <div className="w-2 h-2 rounded-full bg-black"></div>
+                      <div className="w-2 h-2 rounded-full bg-black dark:bg-white"></div>
                     )}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         removeCountry(countryKey);
                       }}
-                      className="p-1.5 rounded-lg hover:bg-red-50"
+                      className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
                     >
-                      <Trash2 className="w-4 h-4 text-red-500" />
+                      <Trash2 className="w-4 h-4 text-red-500 dark:text-red-400" />
                     </button>
                   </div>
                 </div>
@@ -1333,24 +1397,24 @@ function DeliveryReturnsSection({
 
       {/* Country Settings */}
       {selectedCountry && currentCountry && (
-        <div className="bg-white rounded-3xl p-4 space-y-4 shadow-sm">
+        <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 space-y-4 shadow-sm">
           <div className="flex items-center justify-between">
-            <h3 className="text-lg font-bold text-gray-900">
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
               {currentCountry.name} {currentCountry.flag_emoji}
             </h3>
             <button
               onClick={() => removeCountry(selectedCountry)}
-              className="p-2 rounded-lg hover:bg-red-50"
+              className="p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
             >
-              <Trash2 className="w-5 h-5 text-red-500" />
+              <Trash2 className="w-5 h-5 text-red-500 dark:text-red-400" />
             </button>
           </div>
 
           {/* Returns Section */}
           <div className="space-y-3">
-            <h4 className="font-semibold text-gray-900">Returns</h4>
+            <h4 className="font-semibold text-gray-900 dark:text-white">{t('templateSettings.returns')}</h4>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-2 block">Returns Title</label>
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.returnsTitle')}</label>
               <Input
                 value={currentCountry.returns?.title || ''}
                 onChange={(e) => updateDeliveryReturns(['countries', selectedCountry, 'returns', 'title'], e.target.value)}
@@ -1358,7 +1422,7 @@ function DeliveryReturnsSection({
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-2 block">Returns Description</label>
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.returnsDescription')}</label>
               <Textarea
                 value={currentCountry.returns?.description || ''}
                 onChange={(e) => updateDeliveryReturns(['countries', selectedCountry, 'returns', 'description'], e.target.value)}
@@ -1367,7 +1431,7 @@ function DeliveryReturnsSection({
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-2 block">Returns Fee</label>
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.returnsFee')}</label>
               <Input
                 value={currentCountry.returns?.returns_fee || ''}
                 onChange={(e) => updateDeliveryReturns(['countries', selectedCountry, 'returns', 'returns_fee'], e.target.value)}
@@ -1380,7 +1444,7 @@ function DeliveryReturnsSection({
           {/* Shipping Options */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="font-semibold text-gray-900">Shipping Options</h4>
+              <h4 className="font-semibold text-gray-900 dark:text-white">{t('templateSettings.shippingOptions')}</h4>
               <Button
                 size="sm"
                 onClick={() => {
@@ -1390,16 +1454,16 @@ function DeliveryReturnsSection({
                     [...options, { id: `option_${Date.now()}`, title: '', price: '', icon: 'truck' }]
                   );
                 }}
-                className="rounded-full bg-black text-white"
+                className="rounded-full bg-black dark:bg-white text-white dark:text-black"
               >
                 <Plus className="w-4 h-4 mr-1" />
-                Add Option
+                {t('templateSettings.addOption')}
               </Button>
             </div>
             {(currentCountry.delivery?.shipping_options || []).map((option: any, index: number) => (
-              <div key={option.id || index} className="p-3 bg-gray-50 rounded-xl space-y-2">
+              <div key={option.id || index} className="p-3 bg-gray-50 dark:bg-gray-700 rounded-xl space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Option {index + 1}</span>
+                  <span className="text-sm font-medium dark:text-gray-300">{t('templateSettings.option')} {index + 1}</span>
                   <button
                     onClick={() => {
                       const options = currentCountry.delivery?.shipping_options || [];
@@ -1408,13 +1472,13 @@ function DeliveryReturnsSection({
                         options.filter((_: any, i: number) => i !== index)
                       );
                     }}
-                    className="p-1 rounded-lg hover:bg-gray-200"
+                    className="p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600"
                   >
-                    <Trash2 className="w-4 h-4 text-red-500" />
+                    <Trash2 className="w-4 h-4 text-red-500 dark:text-red-400" />
                   </button>
                 </div>
                 <Input
-                  placeholder="Title"
+                  placeholder={t('templateSettings.title')}
                   value={option.title || ''}
                   onChange={(e) => {
                     const options = [...(currentCountry.delivery?.shipping_options || [])];
@@ -1424,7 +1488,7 @@ function DeliveryReturnsSection({
                   className="rounded-xl"
                 />
                 <Input
-                  placeholder="Price"
+                  placeholder={t('templateSettings.price')}
                   value={option.price || ''}
                   onChange={(e) => {
                     const options = [...(currentCountry.delivery?.shipping_options || [])];
@@ -1439,95 +1503,130 @@ function DeliveryReturnsSection({
         </div>
       )}
 
-      {/* Country Selector Modal */}
-      <AnimatePresence>
-        {showCountrySelector && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-50"
-              onClick={() => {
-                setShowCountrySelector(false);
-                setCountrySearchTerm('');
-              }}
-            />
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={swiftTransition}
-              className="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl z-50 max-h-[80vh] flex flex-col"
-            >
-              <div className="p-4 border-b border-gray-200">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-lg font-bold text-gray-900">Select Country</h3>
-                  <button
-                    onClick={() => {
-                      setShowCountrySelector(false);
-                      setCountrySearchTerm('');
-                    }}
-                    className="p-2 rounded-full hover:bg-gray-100"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+      {/* Country Selector Modal - Slides up from bottom like dashboard hamburger menu */}
+      {mounted && typeof window !== 'undefined' ? createPortal(
+        <AnimatePresence mode="wait">
+          {showCountrySelector && (
+            <>
+              {/* Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.6 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="fixed inset-0 bg-black backdrop-blur-sm"
+                style={{ zIndex: 10001 }}
+                onClick={() => {
+                  setShowCountrySelector(false);
+                  setCountrySearchTerm('');
+                }}
+              />
+
+              {/* Modal */}
+              <motion.div
+                initial={{ y: '100%', opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: '100%', opacity: 0 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 400,
+                  damping: 30,
+                  mass: 0.8,
+                }}
+                className="fixed bottom-0 left-0 right-0 bg-[#f5f5f5] dark:bg-gray-900 rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col"
+                style={{
+                  zIndex: 10002,
+                  paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+                }}
+              >
+                {/* Drag Handle */}
+                <motion.div 
+                  className="flex justify-center pt-3 pb-4"
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1, duration: 0.3 }}
+                >
+                  <motion.div
+                    className="w-12 h-1.5 bg-gray-300 dark:bg-gray-600 rounded-full"
+                    whileHover={{ backgroundColor: '#9ca3af', scale: 1.1 }}
+                    whileTap={{ scale: 0.95 }}
+                  />
+                </motion.div>
+
+                {/* Header with Search */}
+                <div className="px-6 pb-4 border-b border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.selectCountry')}</h3>
+                    <button
+                      onClick={() => {
+                        setShowCountrySelector(false);
+                        setCountrySearchTerm('');
+                      }}
+                      className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
+                    >
+                      <X className="w-5 h-5 text-gray-900 dark:text-white" />
+                    </button>
+                  </div>
+                  <Input
+                    placeholder={t('templateSettings.searchCountries')}
+                    value={countrySearchTerm}
+                    onChange={(e) => setCountrySearchTerm(e.target.value)}
+                    className="rounded-xl"
+                  />
                 </div>
-                <Input
-                  placeholder="Search countries..."
-                  value={countrySearchTerm}
-                  onChange={(e) => setCountrySearchTerm(e.target.value)}
-                  className="rounded-xl"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto p-4 space-y-2">
-                {filteredCountries.length === 0 ? (
-                  <p className="text-center text-gray-500 py-8">No countries found</p>
-                ) : (
-                  filteredCountries.map((country) => {
-                    const countryKey = countryNameToKey(country.name);
-                    const isAdded = addedCountries.includes(countryKey);
-                    const flagEmoji = getFlagEmoji(country.code);
-                    
-                    return (
-                      <div
-                        key={country.code}
-                        onClick={() => {
-                          if (!isAdded) {
-                            addCountry(country);
-                          }
-                        }}
-                        className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
-                          isAdded
-                            ? 'border-gray-200 bg-gray-50 opacity-60'
-                            : 'border-gray-200 bg-white hover:border-gray-300'
-                        }`}
-                      >
-                        <span className="text-2xl">{flagEmoji}</span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 truncate">{country.name}</p>
-                          <p className="text-xs text-gray-500">{country.code}</p>
-                        </div>
-                        {isAdded && (
-                          <div className="w-5 h-5 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                            <X className="w-3 h-3 text-white" />
+
+                {/* Countries List */}
+                <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+                  {filteredCountries.length === 0 ? (
+                    <p className="text-center text-gray-500 dark:text-gray-400 py-8">{t('templateSettings.noCountriesFound')}</p>
+                  ) : (
+                    filteredCountries.map((country) => {
+                      const countryKey = countryNameToKey(country.name);
+                      const isAdded = addedCountries.includes(countryKey);
+                      const flagEmoji = getFlagEmoji(country.code);
+                      
+                      return (
+                        <div
+                          key={country.code}
+                          onClick={() => {
+                            if (!isAdded) {
+                              addCountry(country);
+                            }
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                            isAdded
+                              ? 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700 opacity-60'
+                              : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-gray-300 dark:hover:border-gray-600'
+                          }`}
+                        >
+                          <span className="text-2xl">{flagEmoji}</span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{country.name}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{country.code}</p>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+                          {isAdded && (
+                            <div className="w-5 h-5 rounded-full bg-green-500 dark:bg-green-600 flex items-center justify-center flex-shrink-0">
+                              <X className="w-3 h-3 text-white" />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body
+      ) : null}
     </motion.div>
   );
 }
 
 // Popup Section Component
 function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
+  const { t } = useLanguage();
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -1536,32 +1635,32 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
       transition={swiftTransition}
       className="space-y-4"
     >
-      <div className="bg-white rounded-3xl p-4 space-y-4 shadow-sm">
-        <h3 className="text-lg font-bold text-gray-900">Popup Settings</h3>
+      <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 space-y-4 shadow-sm">
+        <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.popupSettings')}</h3>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Title</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.popupTitle')}</label>
           <Input
             value={popup.title}
             onChange={(e) => setPopup({ ...popup, title: e.target.value })}
-            placeholder="Popup title"
+            placeholder={t('templateSettings.popupTitle')}
             className="rounded-xl"
           />
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Subtitle</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.popupSubtitle')}</label>
           <Textarea
             value={popup.subtitle}
             onChange={(e) => setPopup({ ...popup, subtitle: e.target.value })}
-            placeholder="Popup subtitle or description"
+            placeholder={t('templateSettings.popupSubtitle')}
             className="rounded-xl"
             rows={3}
           />
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Button Text</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.buttonText')}</label>
           <Input
             value={popup.buttonText}
             onChange={(e) => setPopup({ ...popup, buttonText: e.target.value })}
@@ -1571,7 +1670,7 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Button URL</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.buttonUrl')}</label>
           <Input
             value={popup.buttonUrl}
             onChange={(e) => setPopup({ ...popup, buttonUrl: e.target.value })}
@@ -1581,7 +1680,7 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
         </div>
 
         <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">Image URL</label>
+          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.imageUrl')}</label>
           <Input
             value={popup.imageUrl}
             onChange={(e) => setPopup({ ...popup, imageUrl: e.target.value })}
@@ -1589,7 +1688,7 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
             className="rounded-xl"
           />
           {popup.imageUrl && (
-            <div className="mt-2 w-full h-48 rounded-xl overflow-hidden bg-gray-100">
+            <div className="mt-2 w-full h-48 rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-700">
               <Image
                 src={popup.imageUrl}
                 alt="Popup"
@@ -1606,7 +1705,7 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-2 block">Background Color</label>
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.backgroundColor')}</label>
             <div className="flex gap-2">
               <Input
                 type="color"
@@ -1624,7 +1723,7 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
           </div>
 
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-2 block">Button Color</label>
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">{t('templateSettings.buttonColor')}</label>
             <div className="flex gap-2">
               <Input
                 type="color"
@@ -1648,14 +1747,15 @@ function PopupSection({ popup, setPopup }: { popup: any; setPopup: any }) {
 
 // Social Media Section Component
 function SocialMediaSection({ socialMedia, setSocialMedia }: { socialMedia: any; setSocialMedia: any }) {
+  const { t } = useLanguage();
   const socialPlatforms = [
-    { key: 'instagram', label: 'Instagram', icon: '📷' },
-    { key: 'tiktok', label: 'TikTok', icon: '🎵' },
-    { key: 'facebook', label: 'Facebook', icon: '👥' },
-    { key: 'x', label: 'X (Twitter)', icon: '🐦' },
-    { key: 'youtube', label: 'YouTube', icon: '▶️' },
-    { key: 'linkedin', label: 'LinkedIn', icon: '💼' },
-    { key: 'pinterest', label: 'Pinterest', icon: '📌' },
+    { key: 'instagram', label: t('templateSettings.instagram'), icon: '📷' },
+    { key: 'tiktok', label: t('templateSettings.tiktok'), icon: '🎵' },
+    { key: 'facebook', label: t('templateSettings.facebook'), icon: '👥' },
+    { key: 'x', label: t('templateSettings.x'), icon: '🐦' },
+    { key: 'youtube', label: t('templateSettings.youtube'), icon: '▶️' },
+    { key: 'linkedin', label: t('templateSettings.linkedin'), icon: '💼' },
+    { key: 'pinterest', label: t('templateSettings.pinterest'), icon: '📌' },
   ];
 
   return (
@@ -1666,11 +1766,11 @@ function SocialMediaSection({ socialMedia, setSocialMedia }: { socialMedia: any;
       transition={swiftTransition}
       className="space-y-4"
     >
-      <div className="bg-white rounded-3xl p-4 space-y-4 shadow-sm">
-        <h3 className="text-lg font-bold text-gray-900">Social Media Links</h3>
+      <div className="bg-white dark:bg-gray-800 rounded-3xl p-4 space-y-4 shadow-sm">
+        <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t('templateSettings.socialMediaLinks')}</h3>
         {socialPlatforms.map((platform) => (
           <div key={platform.key}>
-            <label className="text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-2">
               <span>{platform.icon}</span>
               {platform.label}
             </label>

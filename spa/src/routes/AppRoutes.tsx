@@ -18,6 +18,7 @@ import SuppliersPage from '@/app/suppliers/page';
 import TeamPage from '@/app/team/page';
 import TeamDemoPage from '@/app/team-demo/page';
 import JoinTeamPage from '@/app/join-team/page';
+import ClientCustomersPage from '@/app/clientcustomers/page';
 import AdminTemplateSettingsPage from '@/app/admin/template-settings/page';
 import AdminShippingCredentialsPage from '@/app/admin/shipping-credentials/page';
 import DebugPathaoTokenPage from '@/app/debug/pathao-token/page';
@@ -34,6 +35,10 @@ import TestPaymentPage from '@/app/test-payment/page';
 import TestRoutexpressPage from '@/app/test-routexpress/page';
 import TestSimplePaymentPage from '@/app/test-simple-payment/page';
 import TestToastPage from '@/app/test-toast/page';
+import MyListingsPage from '@/app/my-listings/page';
+import CalendarPage from '@/app/calendar/page';
+import AppleInAppPlaygroundPage from '@/app/appleinapp/page';
+import SubscriptionsPage from '@/app/subscriptions/page';
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -143,12 +148,28 @@ export const AppRoutes: React.FC = () => {
         } 
       />
       <Route 
+        path="/clientcustomers" 
+        element={
+          <ProtectedRoute>
+            <ClientCustomersPage />
+          </ProtectedRoute>
+        } 
+      />
+      <Route 
         path="/team-demo" 
         element={
           <ProtectedRoute>
             <TeamDemoPage />
           </ProtectedRoute>
         } 
+      />
+      <Route
+        path="/my-listings"
+        element={
+          <ProtectedRoute>
+            <MyListingsPage />
+          </ProtectedRoute>
+        }
       />
 
       {/* Admin - Protected */}
@@ -157,6 +178,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute>
             <AdminTemplateSettingsPage />
+          </ProtectedRoute>
+        } 
+      />
+      <Route 
+        path="/calendar" 
+        element={
+          <ProtectedRoute>
+            <CalendarPage />
           </ProtectedRoute>
         } 
       />
@@ -241,6 +270,22 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute>
             <TestToastPage />
+          </ProtectedRoute>
+        } 
+      />
+      <Route 
+        path="/appleinapp" 
+        element={
+          <ProtectedRoute>
+            <AppleInAppPlaygroundPage />
+          </ProtectedRoute>
+        } 
+      />
+      <Route 
+        path="/subscriptions" 
+        element={
+          <ProtectedRoute>
+            <SubscriptionsPage />
           </ProtectedRoute>
         } 
       />

@@ -15,6 +15,7 @@ interface AuthData {
   session: Session | null;
   profile: Profile | null;
   brand: Brand | null;
+  planType: 'Starter' | 'Professional' | null;
   permissions: {
     canAccessDashboard: boolean;
     canAccessReports: boolean;
@@ -51,6 +52,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const CACHE_KEYS = {
   PROFILE: 'auth_profile_cache',
   BRAND: 'auth_brand_cache',
+  PLAN_TYPE: 'auth_plan_type_cache',
 };
 
 // Cache TTL: No limit - persists until manually cleared
@@ -95,12 +97,14 @@ const getCachedData = () => {
     // No time limit - cache persists until manually cleared
     const profile = sessionStorage.getItem(CACHE_KEYS.PROFILE);
     const brand = sessionStorage.getItem(CACHE_KEYS.BRAND);
+    const planType = sessionStorage.getItem(CACHE_KEYS.PLAN_TYPE);
     
-    if (!profile && !brand) return null;
+    if (!profile && !brand && !planType) return null;
     
     return {
       profile: profile ? JSON.parse(profile) : null,
       brand: brand ? JSON.parse(brand) : null,
+      planType: planType ? JSON.parse(planType) : null,
     };
   } catch (error) {
     console.error('Error reading cache:', error);
@@ -108,7 +112,7 @@ const getCachedData = () => {
   }
 };
 
-const setCachedData = (profile: Profile | null, brand: Brand | null) => {
+const setCachedData = (profile: Profile | null, brand: Brand | null, planType: 'Starter' | 'Professional' | null = null) => {
   if (typeof window === 'undefined') return;
   
   try {
@@ -117,6 +121,9 @@ const setCachedData = (profile: Profile | null, brand: Brand | null) => {
     }
     if (brand) {
       sessionStorage.setItem(CACHE_KEYS.BRAND, JSON.stringify(brand));
+    }
+    if (planType) {
+      sessionStorage.setItem(CACHE_KEYS.PLAN_TYPE, JSON.stringify(planType));
     }
   } catch (error) {
     console.error('Error setting cache:', error);
@@ -129,6 +136,7 @@ const clearCache = () => {
   try {
     sessionStorage.removeItem(CACHE_KEYS.PROFILE);
     sessionStorage.removeItem(CACHE_KEYS.BRAND);
+    sessionStorage.removeItem(CACHE_KEYS.PLAN_TYPE);
   } catch (error) {
     console.error('Error clearing cache:', error);
   }
@@ -140,6 +148,7 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
     session: null,
     profile: null,
     brand: null,
+    planType: null,
     permissions: calculatePermissions(null, null),
   });
   const [loading, setLoading] = useState(true);
@@ -184,44 +193,95 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
     
     try {
       // Try cache first (unless force refresh)
+      // Always use cache if available to prevent null states during navigation
       if (!forceRefresh) {
         const cached = getCachedData();
         if (cached && cached.profile) {
           console.log('✅ Using cached auth data (no time limit)');
-          updateAuthData({ profile: cached.profile, brand: cached.brand });
+          updateAuthData({ 
+            profile: cached.profile, 
+            brand: cached.brand,
+            planType: cached.planType || null
+          });
+          // Release lock immediately so UI can render with cached data
           fetchLockRef.current = false;
+          // Note: We don't do background refresh here to avoid recursion
+          // Cache is used to prevent null states, fresh data will be fetched on next navigation
           return;
         }
       }
       
       console.log('🔍 Fetching fresh profile data for user:', userId);
       
-      // Fetch profile with retry logic
+      // Fetch profile with improved retry logic and exponential backoff
       let profileData: Profile | null = null;
-      let retries = 3;
+      let retries = 5; // Increased retries
+      let attempt = 0;
       
       while (retries > 0 && !profileData) {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', userId)
-          .single();
-        
-        if (error) {
-          console.error('❌ Error fetching profile:', error);
+        attempt++;
+        try {
+          // Add timeout wrapper for the query
+          const queryPromise = supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .single();
+          
+          // Race between query and timeout (8 seconds)
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error('Query timeout')), 8000);
+          });
+          
+          const { data, error } = await Promise.race([queryPromise, timeoutPromise]);
+          
+          if (error) {
+            // Check if it's a "not found" error (profile doesn't exist)
+            if (error.code === 'PGRST116') {
+              console.log('ℹ️ Profile not found - user may be new');
+              // Create a minimal profile entry
+              const { data: newProfile, error: createError } = await supabase
+                .from('profiles')
+                .insert([{
+                  id: userId,
+                  email: currentUser?.email || '',
+                  full_name: currentUser?.user_metadata?.full_name || currentUser?.email?.split('@')[0] || 'User',
+                }])
+                .select()
+                .single();
+              
+              if (!createError && newProfile) {
+                profileData = newProfile;
+                break;
+              }
+            }
+            
+            console.error(`❌ Error fetching profile (attempt ${attempt}):`, error);
+            retries--;
+            if (retries > 0) {
+              // Exponential backoff: 500ms, 1s, 2s, 4s, 8s
+              const delay = Math.min(500 * Math.pow(2, 5 - retries - 1), 8000);
+              console.log(`🔄 Retrying in ${delay}ms... (${5 - retries}/5)`);
+              await new Promise(resolve => setTimeout(resolve, delay));
+            }
+          } else {
+            profileData = data;
+          }
+        } catch (timeoutError) {
+          console.error(`❌ Profile fetch timeout (attempt ${attempt})`);
           retries--;
           if (retries > 0) {
-            console.log(`🔄 Retrying... (${3 - retries}/3)`);
-            await new Promise(resolve => setTimeout(resolve, 500));
+            const delay = Math.min(500 * Math.pow(2, 5 - retries - 1), 8000);
+            console.log(`🔄 Retrying after timeout in ${delay}ms... (${5 - retries}/5)`);
+            await new Promise(resolve => setTimeout(resolve, delay));
           }
-        } else {
-          profileData = data;
         }
       }
       
       if (!profileData) {
-        console.error('❌ Failed to fetch profile after retries');
-        updateAuthData({ profile: null, brand: null });
+        console.error('❌ Failed to fetch profile after all retries');
+        // Don't set profile to null - keep previous state if available
+        // This prevents breaking the UI if there's a temporary network issue
         fetchLockRef.current = false;
         return;
       }
@@ -257,28 +317,46 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
         }
       }
       
-      // Fetch brand data if available
+      // Fetch brand data if available (with timeout protection)
       let brandData: Brand | null = null;
       if (profileData.brand_id) {
         console.log('🔍 Fetching brand data for:', profileData.brand_id);
         
         let brandRetries = 3;
+        let brandAttempt = 0;
         while (brandRetries > 0 && !brandData) {
-          const { data, error } = await supabase
-            .from('brands')
-            .select('*')
-            .eq('id', profileData.brand_id)
-            .single();
-          
-          if (error) {
-            console.error('❌ Error fetching brand:', error);
+          brandAttempt++;
+          try {
+            const queryPromise = supabase
+              .from('brands')
+              .select('*')
+              .eq('id', profileData.brand_id)
+              .single();
+            
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              setTimeout(() => reject(new Error('Brand query timeout')), 5000);
+            });
+            
+            const { data, error } = await Promise.race([queryPromise, timeoutPromise]);
+            
+            if (error) {
+              console.error(`❌ Error fetching brand (attempt ${brandAttempt}):`, error);
+              brandRetries--;
+              if (brandRetries > 0) {
+                const delay = Math.min(500 * Math.pow(2, 3 - brandRetries - 1), 4000);
+                console.log(`🔄 Retrying brand fetch in ${delay}ms... (${3 - brandRetries}/3)`);
+                await new Promise(resolve => setTimeout(resolve, delay));
+              }
+            } else {
+              brandData = data;
+            }
+          } catch (timeoutError) {
+            console.error(`❌ Brand fetch timeout (attempt ${brandAttempt})`);
             brandRetries--;
             if (brandRetries > 0) {
-              console.log(`🔄 Retrying brand fetch... (${3 - brandRetries}/3)`);
-              await new Promise(resolve => setTimeout(resolve, 500));
+              const delay = Math.min(500 * Math.pow(2, 3 - brandRetries - 1), 4000);
+              await new Promise(resolve => setTimeout(resolve, delay));
             }
-          } else {
-            brandData = data;
           }
         }
         
@@ -289,15 +367,52 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
         }
       }
       
-      // Update state and cache
-      updateAuthData({ profile: profileData, brand: brandData });
-      setCachedData(profileData, brandData);
+      // Fetch plan type from newplanstatus table (ONLY source of truth for plan)
+      let planTypeData: 'Starter' | 'Professional' | null = null;
+      if (profileData.brand_id) {
+        try {
+          console.log('🔍 [AUTH] Fetching plan type from newplanstatus for brand_id:', profileData.brand_id);
+          // Use limit(1) instead of single() to avoid errors if multiple rows exist
+          const { data: planData, error: planError } = await (supabase as any)
+            .from('newplanstatus')
+            .select('plan_type')
+            .eq('brand_id', profileData.brand_id)
+            .eq('active', true)
+            .order('updated_at', { ascending: false })
+            .limit(1);
+          
+          if (!planError && planData && planData.length > 0 && planData[0].plan_type) {
+            const planType = planData[0].plan_type.trim();
+            if (planType === 'Starter') {
+              planTypeData = 'Starter';
+              console.log('✅ [AUTH] Plan type fetched from newplanstatus: Starter');
+            } else if (planType === 'Professional') {
+              planTypeData = 'Professional';
+              console.log('✅ [AUTH] Plan type fetched from newplanstatus: Professional');
+            } else {
+              console.warn('⚠️ [AUTH] Invalid plan type in database:', planType);
+            }
+          } else {
+            console.log('ℹ️ [AUTH] No active plan found in newplanstatus for brand_id:', profileData.brand_id, 'error:', planError);
+          }
+        } catch (planErr) {
+          console.error('❌ [AUTH] Error fetching plan type:', planErr);
+        }
+      }
       
-      console.log('✅ Auth data updated and cached');
+      // Update state and cache
+      updateAuthData({ 
+        profile: profileData, 
+        brand: brandData,
+        planType: planTypeData
+      });
+      setCachedData(profileData, brandData, planTypeData);
+      
+      console.log('✅ Auth data updated and cached (including plan type)');
       
     } catch (error) {
       console.error('❌ Critical error in fetchUserData:', error);
-      updateAuthData({ profile: null, brand: null });
+      updateAuthData({ profile: null, brand: null, planType: null });
     } finally {
       fetchLockRef.current = false;
     }
@@ -347,7 +462,7 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
           await fetchUserData(session.user.id, session.user);
         } else {
           console.log('ℹ️ No session');
-          updateAuthData({ profile: null, brand: null });
+          updateAuthData({ profile: null, brand: null, planType: null });
           clearCache();
         }
         
@@ -374,10 +489,27 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
         
         console.log('🔄 Auth event:', event);
         
-        // Don't trigger loading or refetch on TOKEN_REFRESHED
+        // Don't trigger loading or refetch on TOKEN_REFRESHED or SIGNED_OUT
         if (event === 'TOKEN_REFRESHED') {
           console.log('♻️ Token refreshed (no action needed)');
           updateAuthData({ session, user: session?.user ?? null });
+          return;
+        }
+        
+        // Handle SIGNED_OUT gracefully
+        if (event === 'SIGNED_OUT') {
+          console.log('🚪 Signed out');
+          updateAuthData({ 
+            session: null,
+            user: null,
+            profile: null, 
+            brand: null,
+            planType: null
+          });
+          clearCache();
+          if (isInitialized) {
+            setLoading(false);
+          }
           return;
         }
         
@@ -394,14 +526,31 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
         });
         
         if (session?.user) {
-          // Only refetch on SIGNED_IN, not on token refresh
-          if (event === 'SIGNED_IN') {
-            await new Promise(resolve => setTimeout(resolve, 200));
-            await fetchUserData(session.user.id, session.user, true);
+        // Only refetch on SIGNED_IN, not on token refresh
+        if (event === 'SIGNED_IN') {
+          // Small delay to ensure session is stable
+          await new Promise(resolve => setTimeout(resolve, 300));
+          
+          // Force refresh to ensure fresh data after sign-in
+          await fetchUserData(session.user.id, session.user, true);
+            
+          // Ensure splash screen is hidden after successful sign-in (important for iOS)
+          try {
+            if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
+              const { SplashScreen } = await import('@capacitor/splash-screen');
+              setTimeout(async () => {
+                await SplashScreen.hide().catch(() => {
+                  // Ignore errors - splash might already be hidden
+                });
+              }, 500);
+            }
+          } catch (error) {
+            // Ignore errors
           }
+        }
         } else {
           console.log('🚪 Signed out');
-          updateAuthData({ profile: null, brand: null });
+          updateAuthData({ profile: null, brand: null, planType: null });
           clearCache();
         }
         
@@ -535,6 +684,7 @@ export function UnifiedAuthProvider({ children }: { children: ReactNode }) {
         user: null,
         profile: null,
         brand: null,
+        planType: null,
         session: null,
       });
       clearCache();

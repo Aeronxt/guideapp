@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +13,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
-import { Plus } from 'lucide-react';
+import { useTheme } from '@/contexts/ThemeContext';
+import { Plus, X } from 'lucide-react';
 
 type ClothesItem = Tables<'clothes'>;
 type CustomCategory = Tables<'custom_categories'>;
@@ -44,7 +46,12 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
   const { toast } = useToast();
   const { profile } = useAuth();
   const isMobile = useIsMobile();
+  const { theme, getThemeVideoPath } = useTheme();
   const [loading, setLoading] = useState(false);
+  
+  // Check if theme video is active on mobile
+  const videoPath = getThemeVideoPath(theme);
+  const hasThemeBackground = isMobile && videoPath && theme !== 'none';
   const [selectedSizeType, setSelectedSizeType] = useState<keyof typeof sizeOptions>('standard');
   const [selectedColor, setSelectedColor] = useState<string>('');
   
@@ -441,6 +448,39 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
     setLoading(true);
 
     try {
+      // Validate required fields
+      if (!formData.name.trim()) {
+        throw new Error('Product name is required');
+      }
+      if (!formData.brand.trim()) {
+        throw new Error('Brand is required');
+      }
+      if (!formData.category.trim()) {
+        throw new Error('Category is required');
+      }
+      if (!formData.sku.trim()) {
+        throw new Error('SKU is required');
+      }
+
+      // Validate original_price
+      const originalPrice = parseFloat(formData.original_price);
+      if (isNaN(originalPrice) || originalPrice < 0) {
+        throw new Error('Original price must be a valid positive number');
+      }
+
+      // Validate discount_percentage (must be 0-100 per Supabase constraint)
+      if (formData.discount_percentage) {
+        const discountValue = parseInt(formData.discount_percentage);
+        if (isNaN(discountValue) || discountValue < 0 || discountValue > 100) {
+          throw new Error('Discount percentage must be between 0 and 100');
+        }
+      }
+
+      // Validate gender (must be 'Men', 'Women', or 'Children' if provided, per Supabase constraint)
+      if (formData.gender && !['Men', 'Women', 'Children'].includes(formData.gender)) {
+        throw new Error('Gender must be Men, Women, or Children');
+      }
+
       // Validate colors and stock
       const validColors = formData.colors.filter(c => c.trim() !== '');
       if (validColors.length === 0) {
@@ -462,10 +502,10 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
         brand: formData.brand,
         category: formData.category,
         item_type: formData.item_type,
-        gender: formData.gender,
-        description: formData.description,
-        original_price: parseFloat(formData.original_price) || 0,
-        discount_percentage: parseInt(formData.discount_percentage) || null,
+        gender: formData.gender || null,
+        description: formData.description || null,
+        original_price: originalPrice,
+        discount_percentage: formData.discount_percentage ? parseInt(formData.discount_percentage) : null,
         sku: formData.sku,
         supplier_id: formData.supplier_id === 'none' ? null : formData.supplier_id,
         colors: validColors,
@@ -499,13 +539,9 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
 
       if (error) throw error;
 
-      toast({
-        title: "Success",
-        description: `Item ${item ? 'updated' : 'created'} successfully`
-      });
-
-      onSuccess();
+      // Close modal and trigger success callback
       onClose();
+      onSuccess();
     } catch (error) {
       console.error('Error saving item:', error);
       toast({
@@ -518,65 +554,84 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <>
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent 
-        className={isMobile 
-          ? "fixed inset-0 !top-0 !left-0 !right-0 !bottom-0 !translate-x-0 !translate-y-0 max-w-none h-screen w-screen m-0 p-0 rounded-none overflow-y-auto bg-gray-50 border-none" 
-          : "max-w-3xl max-h-[90vh] overflow-y-auto"
-        }
-        style={isMobile ? { 
-          transform: 'none',
-          width: '100vw',
-          height: '100vh',
-          maxWidth: '100vw',
-          maxHeight: '100vh'
-        } : undefined}
+    <AnimatePresence>
+      <motion.div 
+        className="fixed inset-0 z-50 flex items-center justify-center w-full h-full font-sans pt-safe" 
+        style={{background: 'rgba(50, 40, 80, 0.6)'}}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.3 }}
+        onClick={onClose}
       >
-        <DialogHeader className={isMobile ? "px-4 pt-6 pb-4 bg-transparent" : ""}>
-          <div className={isMobile ? "flex justify-center mb-3" : ""}>
-            {isMobile && <div className="w-10 h-1 bg-gray-300 rounded-full" />}
-          </div>
-          <DialogTitle className={isMobile ? "text-center text-xl" : ""}>{item ? 'Edit Item' : 'Add New Item'}</DialogTitle>
-          {!isMobile && (
-            <DialogDescription>
-              {item ? 'Update the item details below.' : 'Fill in the item details below.'}
-            </DialogDescription>
-          )}
-        </DialogHeader>
+        <motion.div
+          onClick={(e) => e.stopPropagation()} 
+          className="relative w-full max-w-3xl h-[90vh] bg-white rounded-t-3xl shadow-2xl flex flex-col overflow-hidden" 
+          style={{
+            backgroundColor: '#fbfaff',
+            backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)',
+            backgroundSize: '25px 25px'
+          }}
+          initial={{ scale: 0.9, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.9, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+        >
+          <button 
+            onClick={onClose} 
+            className="absolute top-5 right-5 z-20 flex items-center justify-center w-9 h-9 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400" 
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5 text-gray-700" />
+          </button>
 
-        <form onSubmit={handleSubmit} className={isMobile ? "space-y-6 px-4 pb-6" : "space-y-6"}>
-          <div className={isMobile ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
+          <div className="flex-shrink-0 p-8 pb-4 pt-12">
             <div>
-              <Label htmlFor="name">Name *</Label>
+              <h2 className="text-2xl font-bold text-gray-900">{item ? 'Edit Item' : 'Add New Item'}</h2>
+              <p className="mt-1 text-sm text-gray-500" style={{ opacity: 0.7 }}>
+                {item ? 'Update the item details below.' : 'Fill in the item details below.'}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <div className="flex-1 overflow-y-auto px-8 pb-4 space-y-6">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="name" className="text-sm font-medium text-gray-700 mb-2 block">Name *</Label>
               <Input
                 id="name"
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 required
               />
             </div>
             <div>
-              <Label htmlFor="brand">Brand *</Label>
+              <Label htmlFor="brand" className="text-sm font-medium text-gray-700 mb-2 block">Brand *</Label>
               <Input
                 id="brand"
                 value={formData.brand}
                 onChange={(e) => setFormData(prev => ({ ...prev, brand: e.target.value }))}
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 required
               />
             </div>
           </div>
 
-          <div className={isMobile ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="gender">Gender *</Label>
+              <Label htmlFor="gender" className="text-sm font-medium text-gray-700 mb-2 block">Gender *</Label>
               <Select 
                 value={formData.gender} 
                 onValueChange={handleGenderChange}
                 required
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full h-11 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20">
                   <SelectValue placeholder="Select gender" />
                 </SelectTrigger>
                 <SelectContent>
@@ -588,7 +643,7 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
               </Select>
             </div>
             <div>
-              <Label htmlFor="category">Category *</Label>
+              <Label htmlFor="category" className="text-sm font-medium text-gray-700 mb-2 block">Category *</Label>
               {formData.gender ? (
                 <Select 
                   value={formData.category} 
@@ -601,7 +656,7 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
                   }} 
                   required
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full h-11 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20">
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -628,14 +683,15 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
                   disabled
                   placeholder="Select gender first"
                   value=""
+                  className="w-full h-11 px-4 rounded-xl border border-gray-200"
                 />
               )}
             </div>
           </div>
 
-          <div className={isMobile ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="item_type">Collection Type *</Label>
+              <Label htmlFor="item_type" className="text-sm font-medium text-gray-700 mb-2 block">Collection Type *</Label>
               <Select 
                 value={formData.item_type} 
                 onValueChange={(value) => {
@@ -647,7 +703,7 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
                 }} 
                 required
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full h-11 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20">
                   <SelectValue placeholder="Select collection type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -669,12 +725,12 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
               </Select>
             </div>
             <div>
-              <Label htmlFor="supplier">Supplier (Optional)</Label>
+              <Label htmlFor="supplier" className="text-sm font-medium text-gray-700 mb-2 block">Supplier (Optional)</Label>
               <Select 
                 value={formData.supplier_id} 
                 onValueChange={(value) => setFormData(prev => ({ ...prev, supplier_id: value }))}
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full h-11 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20">
                   <SelectValue placeholder="Select supplier" />
                 </SelectTrigger>
                 <SelectContent>
@@ -689,166 +745,207 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
             </div>
           </div>
 
-          <div className={isMobile ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
+          <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="sku">SKU *</Label>
+              <Label htmlFor="sku" className="text-sm font-medium text-gray-700 mb-2 block">SKU *</Label>
               <Input
                 id="sku"
                 value={formData.sku}
                 onChange={(e) => setFormData(prev => ({ ...prev, sku: e.target.value }))}
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 required
               />
             </div>
-          </div>
-
-          <div>
-            <Label htmlFor="description">Description</Label>
-            <Textarea
-              id="description"
-              value={formData.description}
-              onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-              rows={3}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="original_price">Original Price *</Label>
+              <Label htmlFor="original_price" className="text-sm font-medium text-gray-700 mb-2 block">Original Price *</Label>
               <Input
                 id="original_price"
                 type="number"
                 step="0.01"
                 value={formData.original_price}
                 onChange={(e) => setFormData(prev => ({ ...prev, original_price: e.target.value }))}
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 required
-              />
-            </div>
-            <div>
-              <Label htmlFor="discount_percentage">Discount %</Label>
-              <Input
-                id="discount_percentage"
-                type="number"
-                value={formData.discount_percentage}
-                onChange={(e) => setFormData(prev => ({ ...prev, discount_percentage: e.target.value }))}
               />
             </div>
           </div>
 
           <div>
-            <Label>Colors</Label>
+            <Label htmlFor="description" className="text-sm font-medium text-gray-700 mb-2 block">Description</Label>
+            <Textarea
+              id="description"
+              value={formData.description}
+              onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+              rows={3}
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all resize-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="discount_percentage" className="text-sm font-medium text-gray-700 mb-2 block">Discount %</Label>
+              <Input
+                id="discount_percentage"
+                type="number"
+                value={formData.discount_percentage}
+                onChange={(e) => setFormData(prev => ({ ...prev, discount_percentage: e.target.value }))}
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
+              />
+            </div>
+          </div>
+
+          <div>
+            <Label className="text-sm font-medium text-gray-700 mb-2 block">Colors</Label>
             {formData.colors.map((color, index) => (
               <div key={index} className="flex gap-2 mb-2">
                 <Input
                   value={color}
                   onChange={(e) => handleArrayChange('colors', index, e.target.value)}
                   placeholder="Enter color"
+                  className="flex-1 h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 />
                 {formData.colors.length > 1 && (
-                  <Button type="button" variant="outline" onClick={() => removeArrayField('colors', index)}>
+                  <Button 
+                    type="button" 
+                    variant="outline" 
+                    onClick={() => removeArrayField('colors', index)}
+                    className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+                  >
                     Remove
                   </Button>
                 )}
               </div>
             ))}
-            <Button type="button" variant="outline" onClick={() => addArrayField('colors')}>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={() => addArrayField('colors')}
+              className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+            >
+              <Plus className="w-4 h-4 mr-2" />
               Add Color
             </Button>
           </div>
 
           <div>
-            <Label>Materials</Label>
+            <Label className="text-sm font-medium text-gray-700 mb-2 block">Materials</Label>
             {formData.materials.map((material, index) => (
               <div key={index} className="flex gap-2 mb-2">
                 <Input
                   value={material}
                   onChange={(e) => handleArrayChange('materials', index, e.target.value)}
                   placeholder="Enter material"
+                  className="flex-1 h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 />
                 {formData.materials.length > 1 && (
-                  <Button type="button" variant="outline" onClick={() => removeArrayField('materials', index)}>
+                  <Button 
+                    type="button" 
+                    variant="outline" 
+                    onClick={() => removeArrayField('materials', index)}
+                    className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+                  >
                     Remove
                   </Button>
                 )}
               </div>
             ))}
-            <Button type="button" variant="outline" onClick={() => addArrayField('materials')}>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={() => addArrayField('materials')}
+              className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+            >
+              <Plus className="w-4 h-4 mr-2" />
               Add Material
             </Button>
           </div>
 
           <div>
-            <Label>Images</Label>
+            <Label className="text-sm font-medium text-gray-700 mb-2 block">Images</Label>
             {formData.images.map((image, index) => (
               <div key={index} className="flex gap-2 mb-2">
                 <Input
                   value={image}
                   onChange={(e) => handleArrayChange('images', index, e.target.value)}
                   placeholder="Enter image URL"
+                  className="flex-1 h-11 px-4 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20 outline-none transition-all"
                 />
                 {formData.images.length > 1 && (
-                  <Button type="button" variant="outline" onClick={() => removeArrayField('images', index)}>
+                  <Button 
+                    type="button" 
+                    variant="outline" 
+                    onClick={() => removeArrayField('images', index)}
+                    className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+                  >
                     Remove
                   </Button>
                 )}
               </div>
             ))}
-            <Button type="button" variant="outline" onClick={() => addArrayField('images')}>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={() => addArrayField('images')}
+              className="h-11 px-4 rounded-xl border border-gray-200 hover:bg-gray-50"
+            >
+              <Plus className="w-4 h-4 mr-2" />
               Add Image
             </Button>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="is_on_sale"
-                checked={formData.is_on_sale}
-                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_on_sale: !!checked }))}
-              />
-              <Label htmlFor="is_on_sale">On Sale</Label>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="is_featured"
-                checked={formData.is_featured}
-                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_featured: !!checked }))}
-              />
-              <Label htmlFor="is_featured">Featured</Label>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="is_bestseller"
-                checked={formData.is_bestseller}
-                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_bestseller: !!checked }))}
-              />
-              <Label htmlFor="is_bestseller">Bestseller</Label>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="is_new"
-                checked={formData.is_new}
-                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_new: !!checked }))}
-              />
-              <Label htmlFor="is_new">New</Label>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Checkbox
-                id="trending"
-                checked={formData.trending}
-                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, trending: !!checked }))}
-              />
-              <Label htmlFor="trending">Trending</Label>
+          <div className="space-y-3">
+            <h3 className="text-lg font-semibold text-gray-900">Flags</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is_on_sale"
+                  checked={formData.is_on_sale}
+                  onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_on_sale: !!checked }))}
+                />
+                <Label htmlFor="is_on_sale" className="text-sm text-gray-700 cursor-pointer">On Sale</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is_featured"
+                  checked={formData.is_featured}
+                  onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_featured: !!checked }))}
+                />
+                <Label htmlFor="is_featured" className="text-sm text-gray-700 cursor-pointer">Featured</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is_bestseller"
+                  checked={formData.is_bestseller}
+                  onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_bestseller: !!checked }))}
+                />
+                <Label htmlFor="is_bestseller" className="text-sm text-gray-700 cursor-pointer">Bestseller</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is_new"
+                  checked={formData.is_new}
+                  onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_new: !!checked }))}
+                />
+                <Label htmlFor="is_new" className="text-sm text-gray-700 cursor-pointer">New</Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="trending"
+                  checked={formData.trending}
+                  onCheckedChange={(checked) => setFormData(prev => ({ ...prev, trending: !!checked }))}
+                />
+                <Label htmlFor="trending" className="text-sm text-gray-700 cursor-pointer">Trending</Label>
+              </div>
             </div>
           </div>
 
           {/* Stock Management Section */}
           <div className="space-y-4">
+            <h3 className="text-lg font-semibold text-gray-900">Stock Management</h3>
             <div>
-              <Label>Size Type</Label>
+              <Label className="text-sm font-medium text-gray-700 mb-2 block">Size Type</Label>
               <Select value={selectedSizeType} onValueChange={(value: keyof typeof sizeOptions) => setSelectedSizeType(value)}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full h-11 rounded-xl border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20">
                   <SelectValue placeholder="Select size type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -862,12 +959,12 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
             </div>
 
             <div className="space-y-4">
-              <Label>Stock by Color and Size</Label>
+              <Label className="text-sm font-medium text-gray-700 mb-2 block">Stock by Color and Size</Label>
               <Tabs defaultValue={formData.colors[0] || ''} className="w-full">
-                <TabsList className="w-full">
+                <TabsList className="w-full rounded-xl bg-gray-100 p-1">
                   {formData.colors.map((color, index) => (
                     color.trim() && (
-                      <TabsTrigger key={index} value={color} className="flex-1">
+                      <TabsTrigger key={index} value={color} className="flex-1 rounded-lg data-[state=active]:bg-white data-[state=active]:shadow-sm">
                         {color}
                       </TabsTrigger>
                     )
@@ -879,13 +976,14 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                         {sizeOptions[selectedSizeType].map((size) => (
                           <div key={size} className="space-y-2">
-                            <Label>{size}</Label>
+                            <Label className="text-xs font-medium text-gray-600">{size}</Label>
                             <Input
                               type="number"
                               min="0"
                               value={formData.stock_by_color_size[color]?.[size] || ''}
                               onChange={(e) => handleStockChange(color, size, e.target.value)}
                               placeholder="0"
+                              className="h-10 text-sm rounded-lg border border-gray-200 focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20"
                             />
                           </div>
                         ))}
@@ -896,27 +994,39 @@ export const ProductDialog: React.FC<ProductDialogProps> = ({
               </Tabs>
             </div>
           </div>
+              </div>
 
-          <div className={isMobile ? "flex flex-col gap-3" : "flex justify-end space-x-2"}>
-            <Button 
-              type="submit" 
-              disabled={loading}
-              className={isMobile ? "w-full h-12 rounded-full font-medium" : ""}
-            >
-              {loading ? 'Saving...' : item ? 'Update Item' : 'Create Item'}
-            </Button>
-            <Button 
-              type="button" 
-              variant="outline" 
-              onClick={onClose}
-              className={isMobile ? "w-full h-12 rounded-full font-medium" : ""}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+            {/* Footer */}
+            <div className="flex-shrink-0 w-full px-8 pb-8 pt-4 flex flex-col items-center">
+              <div className="w-full max-w-xs flex gap-3">
+                <Button 
+                  type="button" 
+                  variant="outline" 
+                  onClick={onClose}
+                  className="flex-1 h-12 rounded-full border-gray-200 hover:bg-gray-50"
+                >
+                  Cancel
+                </Button>
+                <Button 
+                  type="submit" 
+                  disabled={loading}
+                  className="flex-1 h-12 px-6 text-white font-semibold bg-gradient-to-r from-purple-500 to-indigo-600 rounded-full shadow-lg hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-opacity-60 transition-all duration-300 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2 inline-block" />
+                      Saving...
+                    </>
+                  ) : (
+                    item ? 'Update Item' : 'Create Item'
+                  )}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
 
       {/* Add Custom Category Dialog */}
       <Dialog open={showAddCategoryDialog} onOpenChange={setShowAddCategoryDialog}>

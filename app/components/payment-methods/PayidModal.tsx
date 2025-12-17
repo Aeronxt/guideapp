@@ -5,10 +5,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/UnifiedAuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { useTheme } from '@/contexts/ThemeContext';
+import { cn } from '@/lib/utils';
 
 interface PayidModalProps {
   onClose: () => void;
   onSuccess: () => void;
+  slideUp?: boolean;
 }
 
 interface PayidDetails {
@@ -85,9 +88,11 @@ const FormInput: React.FC<FormInputProps> = ({ id, label, placeholder, value, on
 );
 
 // --- MAIN MODAL COMPONENT ---
-export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) => {
+export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess, slideUp = false }) => {
   const { toast } = useToast();
   const { profile } = useAuth();
+  const { mode } = useTheme();
+  const isDarkMode = mode === 'dark';
   const [showModal, setShowModal] = useState(true);
   const [dots, setDots] = useState<number[]>([]);
   const [view, setView] = useState('initial'); // 'initial', 'payIdChoice', 'formPayId'
@@ -122,10 +127,10 @@ export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) =>
   
   const getModalHeight = () => {
       switch(view) {
-          case 'initial': return '520px';
-          case 'payIdChoice': return '620px';
-          case 'formPayId': return '460px';
-          default: return '520px';
+          case 'initial': return '440px';
+          case 'payIdChoice': return '540px';
+          case 'formPayId': return '400px';
+          default: return '440px';
       }
   }
   
@@ -235,24 +240,26 @@ export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) =>
     exit: (dir: number) => ({ x: dir < 0 ? '100%' : '-100%', opacity: 0 }),
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center w-full h-full font-sans pt-safe" style={{background: 'rgba(50, 40, 80, 0.6)'}}>
+  const modalContent = (
+    <>
       <style>{`@keyframes flow { 0% { transform: translateX(0px) scale(0.5); opacity: 0; } 50% { opacity: 1; transform: scale(1); } 100% { transform: translateX(200px) scale(0.5); opacity: 0; } }`}</style>
       
       <motion.div 
-        className="relative w-full max-w-md overflow-hidden bg-white rounded-3xl shadow-2xl" 
-        style={{ backgroundColor: '#fbfaff', backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)', backgroundSize: '25px 25px' }}
+        className={slideUp ? "relative w-full overflow-hidden" : "relative w-full max-w-md overflow-hidden bg-white rounded-3xl shadow-2xl"} 
+        style={slideUp ? {} : { backgroundColor: '#fbfaff', backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)', backgroundSize: '25px 25px' }}
         initial={false}
-        animate={{ height: getModalHeight() }}
+        animate={{ height: slideUp ? 'auto' : getModalHeight() }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
       >
+        {!slideUp && (
         <button onClick={handleClose} className="absolute top-5 right-5 z-20 flex items-center justify-center w-9 h-9 bg-gray-100 rounded-full hover:bg-gray-200" aria-label="Close modal"><XIcon /></button>
+        )}
 
         <AnimatePresence initial={false} custom={direction}>
           {view === 'initial' && (
-            <motion.div key="initial" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className="absolute w-full h-full p-8 pb-10 pt-10 flex flex-col items-center text-center justify-center">
+            <motion.div key="initial" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className={slideUp ? "w-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center" : "absolute w-full h-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center"}>
               <div className="w-full">
-                <div className="relative flex items-center justify-center w-full mb-8">
+                <div className="relative flex items-center justify-center w-full mb-6">
                   <div className="z-10 flex items-center justify-center w-[84px] h-[84px] bg-white rounded-2xl border"><AspectLogo /></div>
                   <div className="w-12"></div>
                   <div className="z-10 flex items-center justify-center w-[84px] h-[84px] bg-white rounded-2xl border p-2"><IntegrationPartnerIcon /></div>
@@ -261,15 +268,15 @@ export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) =>
                 <h2 className="text-xl font-bold text-gray-900">Connect to PayID</h2>
                 <p className="mt-2 text-base text-gray-500 max-w-xs mx-auto opacity-70">PayID allows instant payments using a simple identifier like a phone number or email. This option is valid for Australia only and requires manual validation by your team.</p>
               </div>
-              <div className="w-full flex flex-col items-center mt-10">
+              <div className="w-full flex flex-col items-center mt-6">
                 <button onClick={() => handleNavigate('payIdChoice', 1)} className="w-full max-w-xs h-12 px-6 text-white font-semibold bg-gradient-to-r from-purple-500 to-indigo-600 rounded-full shadow-lg">Enter PayID Details</button>
-                <button onClick={handleClose} className="mt-5 text-sm text-gray-500 hover:text-gray-700">Not now</button>
+                <button onClick={handleClose} className="mt-3 text-sm text-gray-500 hover:text-gray-700">Not now</button>
               </div>
             </motion.div>
           )}
 
           {view === 'payIdChoice' && (
-            <motion.div key="payIdChoice" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className="absolute w-full h-full p-8 pb-10 pt-10 flex flex-col items-center text-center justify-center">
+            <motion.div key="payIdChoice" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className={slideUp ? "w-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center" : "absolute w-full h-full p-6 pb-6 pt-6 flex flex-col items-center text-center justify-center"}>
               <div className="w-full">
                 <h2 className="text-xl font-bold text-gray-900">Choose PayID Type</h2>
                 <p className="mt-2 text-base text-gray-500 max-w-xs mx-auto opacity-70">Select the type of PayID you want to add.</p>
@@ -284,7 +291,7 @@ export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) =>
           )}
 
           {view === 'formPayId' && payIdType && (
-            <motion.div key="formPayId" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className="absolute w-full h-full p-8 pt-10 flex flex-col">
+            <motion.div key="formPayId" custom={direction} variants={variants} initial="enter" animate="center" exit="exit" transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }} className={slideUp ? "w-full p-6 pt-6 flex flex-col" : "absolute w-full h-full p-6 pt-6 flex flex-col"}>
               <div className="text-center mb-6"><h2 className="text-xl font-bold text-gray-900">Enter {payIdType}</h2></div>
               <div className="space-y-4 flex-grow">
                 <FormInput 
@@ -310,6 +317,76 @@ export const PayidModal: React.FC<PayidModalProps> = ({ onClose, onSuccess }) =>
 
         </AnimatePresence>
       </motion.div>
+    </>
+  );
+
+  if (slideUp) {
+    return (
+      <>
+        {/* Backdrop */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 0.6 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 bg-black backdrop-blur-sm"
+          style={{ zIndex: 10001 }}
+          onClick={handleClose}
+        />
+        
+        {/* Slide-up Modal */}
+        <motion.div
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
+          transition={{ type: 'spring', stiffness: 400, damping: 25, mass: 0.6 }}
+          className={cn(
+            "fixed bottom-0 left-0 right-0 rounded-t-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden",
+            isDarkMode ? "bg-gray-900" : "bg-white"
+          )}
+          style={{
+            zIndex: 10002,
+            paddingBottom: 'max(env(safe-area-inset-bottom), 24px)',
+            ...(isDarkMode ? {} : {
+              backgroundColor: '#fbfaff',
+              backgroundImage: 'radial-gradient(circle at 1px 1px, #00000010 1px, transparent 0)',
+              backgroundSize: '25px 25px'
+            })
+          }}
+        >
+          {/* Drag Handle */}
+          <div className="flex justify-center pt-3 pb-4">
+            <div className={cn("w-12 h-1.5 rounded-full", isDarkMode ? "bg-gray-700" : "bg-gray-300")} />
+          </div>
+          
+          {/* Close Button */}
+          <button 
+            onClick={handleClose} 
+            className={cn(
+              "absolute top-5 right-5 z-20 flex items-center justify-center w-9 h-9 rounded-full",
+              isDarkMode 
+                ? "bg-gray-800 hover:bg-gray-700" 
+                : "bg-gray-100 hover:bg-gray-200"
+            )} 
+            aria-label="Close modal"
+          >
+            <XIcon />
+          </button>
+
+          {/* Content */}
+          <div className="flex-1 overflow-y-auto relative" style={{ minHeight: getModalHeight() }}>
+            {modalContent}
+          </div>
+        </motion.div>
+      </>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center w-full h-full font-sans pt-safe" style={{background: 'rgba(50, 40, 80, 0.6)'}}>
+      <div className="w-full max-w-md">
+        {modalContent}
+      </div>
     </div>
   );
 }

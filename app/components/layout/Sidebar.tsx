@@ -15,7 +15,9 @@ import {
   Settings,
   TrendingUp,
   DollarSign,
-  Users
+  Users,
+  Building2,
+  Building
 } from 'lucide-react';
 
 const allSidebarItems = [
@@ -24,6 +26,8 @@ const allSidebarItems = [
   { icon: DollarSign, label: 'Revenue', path: '/reports', permission: 'canAccessReports' },
   { icon: ShoppingCart, label: 'Orders', path: '/orders', permission: 'canAccessOrders' },
   { icon: Package, label: 'Products', path: '/items', permission: 'canAccessItems' },
+  { icon: Building2, label: 'Manage Property', path: '/manageproperty', permission: 'canAccessManageProperty' },
+  { icon: Building, label: 'My Properties', path: '/my-properties', permission: 'canAccessMyProperties' },
   { icon: Users, label: 'Team', path: '/team', permission: 'canAccessTeam' },
   { icon: BarChart3, label: 'Analytics', path: '/reports', permission: 'canAccessReports' },
   { icon: Settings, label: 'Settings', path: '/settings', permission: 'canAccessSettings' },

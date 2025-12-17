@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { CURRENCY_OPTIONS, CURRENCY_SYMBOLS } from '@/contexts/CurrencyContext';
 import { NotificationHelpers } from '@/lib/services/notification-service';
 import { Capacitor } from '@capacitor/core';
+import { SuccessModal } from '@/app/components/common/SuccessModal';
 
 interface CreateCheckoutLinkModalProps {
   onClose: () => void;
@@ -46,6 +47,8 @@ export function CreateCheckoutLinkModal({ onClose, onSuccess }: CreateCheckoutLi
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [generatedLink, setGeneratedLink] = useState('');
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const successDataRef = useRef<{ productName: string } | null>(null);
 
   // Form state
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -315,6 +318,7 @@ export function CreateCheckoutLinkModal({ onClose, onSuccess }: CreateCheckoutLi
 
       const checkoutLinkData = {
         product_id: selectedProduct.id,
+        product_type: selectedProduct.product_type,
         brand_id: profile.brand_id,
         order_sku: selectedProduct.sku,
         name: selectedProduct.name,
@@ -341,11 +345,6 @@ export function CreateCheckoutLinkModal({ onClose, onSuccess }: CreateCheckoutLi
       
       // Mark onboarding step 4 as complete
       await updateStep(4, true);
-      
-      toast({
-        title: "Success",
-        description: "Checkout link created successfully!",
-      });
 
       // Send local notification
       if (Capacitor.isNativePlatform()) {
@@ -355,8 +354,16 @@ export function CreateCheckoutLinkModal({ onClose, onSuccess }: CreateCheckoutLi
         );
       }
 
-      onSuccess();
-      setCurrentStep(5); // Move to final step
+      // Store success data in ref so it persists after modal closes
+      successDataRef.current = { productName: selectedProduct.name };
+
+      // Close the modal first (hide it)
+      onClose();
+      
+      // Show success modal after a small delay to allow modal to close animation
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 300);
     } catch (error) {
       console.error('Error creating checkout link:', error);
       toast({
@@ -973,6 +980,18 @@ export function CreateCheckoutLinkModal({ onClose, onSuccess }: CreateCheckoutLi
           </div>
         )}
       </div>
+      
+      {/* Success Modal */}
+      <SuccessModal
+        isOpen={showSuccessModal}
+        title="Checkout link created successfully"
+        description={successDataRef.current ? `Your checkout link for "${successDataRef.current.productName}" is ready to share!` : 'Your checkout link is ready to share!'}
+        onClose={() => {
+          setShowSuccessModal(false);
+          successDataRef.current = null;
+          onSuccess();
+        }}
+      />
     </div>
   );
 }

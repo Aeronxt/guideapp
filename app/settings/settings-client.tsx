@@ -37,7 +37,9 @@ import { SteadfastModal } from '@/app/components/steadfast/SteadfastModal';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { MobileToolsView } from '@/app/components/settings/MobileToolsView';
 import { MobileGeneralSettings } from '@/app/components/settings/MobileGeneralSettings';
+import { ThemeSelector } from '@/app/components/settings/ThemeSelector';
 import { AnimatePresence } from 'framer-motion';
+import { useBottomNav } from '@/contexts/BottomNavContext';
 
 interface Tagline {
   id: string;
@@ -51,6 +53,7 @@ export default function SettingsClient() {
   const { profile } = useAuth();
   const { t } = useLanguage();
   const isMobile = useIsMobile();
+  const { setHideBottomNav } = useBottomNav();
   const [tagline1, setTagline1] = useState<Tagline[]>([]);
   const [tagline2, setTagline2] = useState<Tagline[]>([]);
   const [loading, setLoading] = useState(false);
@@ -111,6 +114,15 @@ export default function SettingsClient() {
       fetchPayidStatus();
     }
   }, [profile?.brand_id]);
+
+  // Hide bottom nav when modals are open
+  useEffect(() => {
+    if (showBkashModal || showNagadModal || showPathaoPayModal || showBankTransferModal || showPayidModal || showPathaoShippingModal || showSteadfastModal || showMobileGeneralSettings || showSSLCommerceModal) {
+      setHideBottomNav(true);
+    } else {
+      setHideBottomNav(false);
+    }
+  }, [showBkashModal, showNagadModal, showPathaoPayModal, showBankTransferModal, showPayidModal, showPathaoShippingModal, showSteadfastModal, showMobileGeneralSettings, showSSLCommerceModal, setHideBottomNav]);
 
   const fetchSSLCommerceStatus = async () => {
     if (!profile?.brand_id) return;
@@ -934,6 +946,7 @@ export default function SettingsClient() {
 
         {showBkashModal && (
           <BkashModal
+            slideUp={true}
             onClose={() => setShowBkashModal(false)}
             onSuccess={() => {
               setShowBkashModal(false);
@@ -944,6 +957,7 @@ export default function SettingsClient() {
 
         {showNagadModal && (
           <NagadModal
+            slideUp={true}
             onClose={() => setShowNagadModal(false)}
             onSuccess={() => {
               setShowNagadModal(false);
@@ -954,6 +968,7 @@ export default function SettingsClient() {
 
         {showPathaoPayModal && (
           <PathaoPayModal
+            slideUp={true}
             onClose={() => setShowPathaoPayModal(false)}
             onSuccess={() => {
               setShowPathaoPayModal(false);
@@ -964,6 +979,7 @@ export default function SettingsClient() {
 
         {showPathaoShippingModal && (
           <PathaoShippingModal
+            slideUp={true}
             onClose={() => setShowPathaoShippingModal(false)}
             onSuccess={() => {
               setShowPathaoShippingModal(false);
@@ -974,6 +990,7 @@ export default function SettingsClient() {
 
         {showSteadfastModal && (
           <SteadfastModal
+            slideUp={true}
             onClose={() => setShowSteadfastModal(false)}
             onSuccess={() => {
               setShowSteadfastModal(false);
@@ -984,6 +1001,7 @@ export default function SettingsClient() {
 
         {showBankTransferModal && (
           <BankTransferModal
+            slideUp={true}
             onClose={() => setShowBankTransferModal(false)}
             onSuccess={() => {
               setShowBankTransferModal(false);
@@ -994,6 +1012,7 @@ export default function SettingsClient() {
 
         {showPayidModal && (
           <PayidModal
+            slideUp={true}
             onClose={() => setShowPayidModal(false)}
             onSuccess={() => {
               setShowPayidModal(false);
@@ -1163,6 +1182,17 @@ export default function SettingsClient() {
                   <div className="text-sm text-gray-500">
                     Currently selected: <span className="font-mono font-semibold">{CURRENCY_OPTIONS.find(opt => opt.value === currency)?.symbol}</span> {CURRENCY_OPTIONS.find(opt => opt.value === currency)?.label}
                   </div>
+                </CardContent>
+              </Card>
+
+              {/* Appearance / Theme */}
+              <Card className="rounded-xl">
+                <CardHeader>
+                  <CardTitle>{t('settings.appearance')}</CardTitle>
+                  <CardDescription>Customize your dashboard appearance and background theme</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <ThemeSelector />
                 </CardContent>
               </Card>
 
